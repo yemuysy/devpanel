@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod versions;
 use devpanel::{Distro, Snapshot};
 #[tauri::command]
 async fn inventory(kind: String, name: String) -> Result<Snapshot, &'static str> {
@@ -20,7 +21,13 @@ async fn terminal(name: String) -> Result<(), &'static str> {
 }
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![inventory, distributions, terminal])
+        .invoke_handler(tauri::generate_handler![
+            versions::release_info,
+            versions::release_task,
+            inventory,
+            distributions,
+            terminal
+        ])
         .run(tauri::generate_context!())
         .expect("DevPanel failed to start / DevPanel 无法启动");
 }

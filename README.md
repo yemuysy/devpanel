@@ -4,6 +4,22 @@
 
 A bilingual Rust + Tauri 2 desktop preview for inspecting your development environments on demand. Choose a computer in the sidebar, then filter or sort TCP listeners, services and Docker containers. The interface follows the system appearance. Select a language at the bottom of the sidebar to override the system language.
 
+<!-- gallery -->
+
+[Download](https://github.com/yemuysy/devpanel/releases/latest) · [All releases](https://github.com/yemuysy/devpanel/releases)
+
+[![CI](https://github.com/yemuysy/devpanel/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/devpanel/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/devpanel)](https://github.com/yemuysy/devpanel/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![Inspect local ports and processes](docs/screenshots/en/overview.png)
+
+App interface shown with sample data.
+
+## Check Docker containers in Ubuntu
+
+![Check Docker containers in Ubuntu](docs/screenshots/en/detail.png)
+
+<!-- /gallery -->
+
 ## Getting started
 
 On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. This release focuses on read-only host inspection.
@@ -27,3 +43,11 @@ cargo build --locked --release
 ~~~
 
 Run the native DevPanel executable in target/release. For the Windows GNU target also ship the sibling WebView2Loader.dll. A cross-build is not a native runtime test. Local integration tests query your own machine and, on Windows, an already running Ubuntu distribution. They do not connect to a remote host. Use test machines for remote validation.
+
+## Updates and recovery
+
+Open **Version & updates** in the sidebar to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
+
+The previous executable is kept under Versions. Select Restore previous in the version dialog. If startup fails, exit all instances, save the current executable separately and copy the desired version back under its original filename. Rollback covers the main binary only. User files and settings are separate. No rollback exists on a fresh install.
+
+Main branch builds produce test packages. Push a matching vX.Y.Z tag to publish after required checks pass. Windows packages are unsigned. macOS packages use ad hoc signing without notarization.

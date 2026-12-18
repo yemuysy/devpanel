@@ -4,6 +4,22 @@
 
 这是 Rust + Tauri 2 开发的双语桌面预览版。从侧栏选择主机，查看 TCP 监听端口、进程、服务和 Docker 容器。点击列标题排序，搜索框筛选当前列表。界面跟随系统切换明暗外观，侧栏底部可切换语言并记住选择。
 
+<!-- gallery -->
+
+[下载成品](https://github.com/yemuysy/devpanel/releases/latest) · [全部版本](https://github.com/yemuysy/devpanel/releases)
+
+[![CI](https://github.com/yemuysy/devpanel/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/devpanel/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/devpanel)](https://github.com/yemuysy/devpanel/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![查看本机端口及进程](docs/screenshots/zh-CN/overview.png)
+
+桌面界面使用示例数据。
+
+## 检查 Ubuntu 的 Docker 容器
+
+![检查 Ubuntu 的 Docker 容器](docs/screenshots/zh-CN/detail.png)
+
+<!-- /gallery -->
+
 ## 开始使用
 
 在 Windows 上完整解压便携包，保持 DevPanel.exe 和 WebView2Loader.dll 位于同一目录。需要 Microsoft Edge WebView2 运行时。预览版未签名，主要用于只读检查主机状态。
@@ -27,3 +43,11 @@ cargo build --locked --release
 ~~~
 
 运行 target/release 下的 DevPanel。Windows GNU 交叉构建时还需带上同目录的 WebView2Loader.dll。交叉构建不能替代实机验证。集成测试会读取本机状态，Windows 还会检查已运行的 Ubuntu，不连接远程主机。请在测试机上验证远程操作。
+
+## 版本、下载与恢复
+
+点击侧栏的“版本与更新”，按需访问 GitHub 稳定版。Windows x64 便携版可以启动版本管理窗口。确认路径，完成任务并退出应用，输入 YES 后才更换主程序。下载包使用 GitHub 发布附件提供的 SHA-256 核验。摘要检查不等于代码签名。若第三方依赖变化，请单独解压完整包。
+
+上次的可执行文件会保留在 Versions 目录。可在版本窗口选择回退。如果程序无法启动，先退出所有实例，把当前主程序另存，再将 Versions 下所需的文件复制回应用目录并恢复原文件名。此回退仅覆盖主程序，不迁移或恢复用户数据。首次安装没有旧版本。
+
+主分支运行打包检查。推送与源码版本匹配的 vX.Y.Z 标签，所有必需平台测试、构建成功后自动发布正式附件。Windows 程序未签名，macOS 使用临时签名且未经公证。
