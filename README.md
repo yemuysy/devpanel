@@ -20,6 +20,8 @@ App interface shown with sample data.
 
 <!-- /gallery -->
 
+Enable 30-second refresh for the visible host. Filtering, errors and dialogs suspend polling. Changing hosts turns it off. Confirm a single start or stop for local Docker sockets or recognized Windows and systemd database and web services, including running WSL targets. SSH remains read-only. No elevation. On a recognized PostgreSQL listener on 5432, run pg_isready against loopback to test readiness. No SQL is run. A listening port alone is inconclusive.
+
 ## Getting started
 
 On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. This release focuses on read-only host inspection.

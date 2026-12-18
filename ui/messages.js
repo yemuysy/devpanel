@@ -1,4 +1,11 @@
 const messages = {
+ poll:['每 30 秒刷新','Refresh every 30 s'],start:['启动','Start'],stop:['停止','Stop'],health:['检查就绪状态','Test readiness'],
+ dbNote:['调用 pg_isready 检查所选主机的 127.0.0.1:5432 是否接受连接。不会执行 SQL。','Run pg_isready at 127.0.0.1:5432 on this host. No SQL will be executed.'],
+ dockerNote:['仅支持本机 Docker 套接字。启停可能中断依赖此容器的任务，请确认上下文与名称。','Local Docker sockets only. Verify the context and name. This may interrupt dependent jobs.'],
+ serviceNote:['请确认目标主机和服务。停止服务可能中断业务。不会请求提权。','Verify the host and service. Stopping it may interrupt other work. No elevation is requested.'],
+ dbReady:['PostgreSQL 接受连接','PostgreSQL is accepting connections'],notReady:['未确认数据库就绪，请检查客户端工具、端口及日志。','Readiness unconfirmed. Check the client tools, port and logs.'],
+ context:['仅支持本地 Docker 上下文。','Only local Docker contexts are supported.'],changed:['目标状态已变化，请刷新。','Target state changed. Refresh and retry.'],
+ accepted:['已发送请求，请刷新确认最终状态。','Request sent. Refresh to check final status.'],
   overview:['环境概览','Overview'], preview:['预览版','Preview'], lang:['语言','Language'],auto:['跟随系统','System default'],
   device:['设备','This computer'],local:['本地环境','Local computer'],remote:['远程主机','Remote hosts'],
   add:['添加 SSH 主机','Add SSH host'],remove:['移除','Remove'],open:['打开终端','Open terminal'],refresh:['刷新','Refresh'],

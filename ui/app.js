@@ -77,7 +77,7 @@ function render(){
   $('refresh').disabled=!!h.busy;$('terminal').hidden=h.kind!=='wsl';$('remove').hidden=h.kind!=='ssh';
   $('terminal').disabled=!!h.starting;
   $('status').className=h.busy?'':h.err?'err':data?'ok':'';
-  $('status').textContent=h.busy?t('loading'):h.err?t(h.err):data?t('updated').replace('{time}',h.time)+'   ·   '+t('manual'):t('notLoaded');
+  $('status').textContent=h.busy?t('loading'):h.err?t(h.err):data?t('updated').replace('{time}',h.time)+'   ·   '+t($('poll').checked?'poll':'manual'):t('notLoaded');
   $('collapse').title=t($('sidebar').hidden?'show':'hide');
   $('collapse').setAttribute('aria-label',$('collapse').title);
   $('tabs').replaceChildren();
@@ -88,6 +88,40 @@ function render(){
   });
   renderRows();
 }
+function operation(h,items,code){
+ if(h.kind==='ssh')return
+ const section=tab
+ const db=section==='ports'&&items[0]==='5432'&&/^postgres/i.test(items[2])
+ const service=section==='services'&&h.data.os!=='Darwin'&&/^(postgresql(-x64-[0-9]{1,3})?|mysql(80|84)?|mariadb|redis(-server)?|nginx|caddy|mongodb?)$/i.test(items[0])
+ if(!db&&!service&&section!=='docker')return
+ const action=db?'health':['running','active'].includes(code)?'stop':['stopped','inactive','exited','created','failed'].includes(code)?'start':''
+ if(!action)return
+ const button=el('button',t(action),'op')
+ button.onclick=()=>{
+ const target=(h.name||t('local'))+' · '+t(section)+' · '+items[0]
+ $('opTitle').textContent=t(action)+' · '+target
+ $('opNote').textContent=t(db?'dbNote':section==='docker'?'dockerNote':'serviceNote')
+ $('opOk').textContent=t(action)
+ $('opCancel').onclick=()=>$('operation').close()
+ $('opOk').onclick=async()=>{
+ $('operation').close()
+ if(h!==current||h.busy)return
+ h.busy=true;render()
+ let outcome=db?'dbReady':'accepted'
+ try{await invoke('operate',{kind:h.kind,name:h.name,section,item:items[0],action})}
+ catch(e){outcome=Object.hasOwn(messages,String(e))?String(e):'unavailable'}
+ finally{h.busy=false}
+ if(h===current){await refresh(h);if(h===current){$('feedback').textContent=target+' · '+t(outcome);$('feedback').hidden=false}}
+ }
+ $('operation').showModal();$('opCancel').focus()
+ }
+ return button
+}
+$('poll').onchange=render
+setInterval(()=>{
+ if($('poll').checked&&!document.hidden&&!current.busy&&!current.starting&&!current.err&&!document.querySelector('dialog[open]')&&!$('filter').value&&!document.activeElement?.matches('.op'))refresh()
+},30000)
+
 function renderRows(){
   const h=current, d=h.data, key=$('filter').value.trim().toLowerCase();
   const issue=h.busy?'loading':h.err||d?.notices[tab];
@@ -121,6 +155,8 @@ function renderRows(){
       }else cell.textContent=s;
       tr.append(cell);
     });
+    const op=operation(h,items,code)
+    if(op)tr.children[tab==='ports'?2:0].prepend(op)
     fragment.append(tr);
   }
   $('rows').replaceChildren(fragment);
@@ -166,6 +202,7 @@ async function refresh(h=current){
   finally{h.busy=false;if(current===h)render();else renderNav()}
 }
 function select(h){
+  $('feedback').hidden=true;$('poll').checked=false
   current=h;sortIndex=0;direction=1;$('filter').value='';tab='ports';
   if(h.busy)render();else void refresh(h);
 }
@@ -198,7 +235,7 @@ $('collapse').onclick=()=>{
   render();
 };
 document.addEventListener('keydown',e=>{
-  if($('dialog').open||!(e.metaKey||e.ctrlKey)||e.altKey)return;
+  if(document.querySelector('dialog[open]')||!(e.metaKey||e.ctrlKey)||e.altKey)return;
   const k=e.key.toLowerCase();
   if(k==='f'){e.preventDefault();$('filter').focus();$('filter').select()}
   if(k==='r'){e.preventDefault();refresh()}

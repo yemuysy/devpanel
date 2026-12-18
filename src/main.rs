@@ -19,11 +19,26 @@ async fn terminal(name: String) -> Result<(), &'static str> {
         .await
         .map_err(|_| "unavailable")?
 }
+#[tauri::command]
+async fn operate(
+    kind: String,
+    name: String,
+    section: String,
+    item: String,
+    action: String,
+) -> Result<(), &'static str> {
+    tauri::async_runtime::spawn_blocking(move || {
+        devpanel::operate(&kind, &name, &section, &item, &action)
+    })
+    .await
+    .map_err(|_| "unavailable")?
+}
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             versions::release_info,
             versions::release_task,
+            operate,
             inventory,
             distributions,
             terminal

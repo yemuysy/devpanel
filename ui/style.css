@@ -95,3 +95,11 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #releaseWindow p,#releaseWindow code{font-size:13px;line-height:1.55;display:block;white-space:pre-line;max-height:155px;overflow:auto;overflow-wrap:anywhere;margin:12px 0;color:inherit;user-select:text}
 #releaseWindow button{color:ButtonText;background:ButtonFace;padding:6px 11px;margin:4px 7px 4px 0;font-size:13px;border-radius:9px;cursor:pointer;border:1px solid GrayText}
 #releaseWindow::backdrop{background:#080a1f55}
+
+#opt{display:flex;align-items:center;gap:6px;font-size:13px;padding:8px;cursor:pointer}
+#opt input{width:16px;height:16px;accent-color:var(--accent);padding:0;margin:0}
+.op{float:right;border-radius:6px;padding:2px 6px;margin-left:4px;background:var(--hover);color:var(--accent);font-size:12px}
+#feedback{font-size:13px;color:var(--muted);margin-bottom:10px}
+#opTitle{overflow-wrap:anywhere}
+.ports .op{font-family:system-ui,sans-serif}
+@media(max-width:1000px){.ports .op{float:none;display:block;margin:2px 0}}

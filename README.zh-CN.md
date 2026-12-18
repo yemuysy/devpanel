@@ -20,6 +20,8 @@
 
 <!-- /gallery -->
 
+可选每 30 秒刷新可见主机，筛选、错误或打开对话框时暂停，切换主机时关闭。支持逐项确认启停本地 Docker 套接字上的容器、部分 Windows 和 systemd 数据库及 Web 服务，包含已运行的 WSL。SSH 仍为只读，不提权。识别到 5432 端口的 PostgreSQL 进程时，可调用 pg_isready 检查所选主机的回环地址是否接受连接，不执行 SQL。端口监听本身不能证明就绪。
+
 ## 开始使用
 
 在 Windows 上完整解压便携包，保持 DevPanel.exe 和 WebView2Loader.dll 位于同一目录。需要 Microsoft Edge WebView2 运行时。预览版未签名，主要用于只读检查主机状态。

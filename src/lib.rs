@@ -359,3 +359,169 @@ mod tests {
         assert_eq!(run(c, "", 1).unwrap_err(), "timeout");
     }
 }
+
+fn service_allowed(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "postgresql"
+            | "mysql"
+            | "mysql80"
+            | "mysql84"
+            | "mariadb"
+            | "redis"
+            | "redis-server"
+            | "nginx"
+            | "caddy"
+            | "mongod"
+            | "mongodb"
+    ) || lower
+        .strip_prefix("postgresql-x64-")
+        .is_some_and(|v| !v.is_empty() && v.len() <= 3 && v.bytes().all(|x| x.is_ascii_digit()))
+}
+fn allowed(s: &str) -> bool {
+    s.len() <= 128
+        && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+}
+fn host_command(kind: &str, name: &str, program: &str, args: &[&str]) -> Result<Vec<u8>> {
+    let mut c = match kind {
+        "local" if name.is_empty() => {
+            #[cfg(windows)]
+            let c = if program == "sc.exe" {
+                system("sc.exe")
+            } else {
+                Command::new(program)
+            };
+            #[cfg(not(windows))]
+            let c = Command::new(program);
+            c
+        }
+        #[cfg(windows)]
+        "wsl" if wsl_names(true)?.iter().any(|x| x == name) => {
+            let mut c = system("wsl.exe");
+            c.args(["-d", name, "--exec", program]);
+            c
+        }
+        _ => return Err("invalid"),
+    };
+    c.args(args);
+    if program == "pg_isready" {
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("PG") {
+                c.env_remove(key);
+            }
+        }
+    }
+    run(c, "", 20)
+}
+pub fn operate(kind: &str, name: &str, section: &str, item: &str, action: &str) -> Result<()> {
+    if !matches!(kind, "local" | "wsl") || !allowed(item) {
+        return Err("invalid");
+    }
+    if section == "ports" && action == "health" && item == "5432" {
+        let data = inspect(kind, name)?;
+        if !data
+            .ports
+            .iter()
+            .any(|r| r[0] == item && r[3].to_ascii_lowercase().starts_with("postgres"))
+        {
+            return Err("changed");
+        }
+        host_command(
+            kind,
+            name,
+            "pg_isready",
+            &["-h", "127.0.0.1", "-p", "5432", "-t", "3", "-q"],
+        )
+        .map_err(|e| if e == "missing" { e } else { "notReady" })?;
+        return Ok(());
+    }
+    if !matches!(action, "start" | "stop")
+        || !(section == "docker" || section == "services" && service_allowed(item))
+    {
+        return Err("invalid");
+    }
+    let data = inspect(kind, name)?;
+    let check = |st: &str| match action {
+        "start" => matches!(
+            st.to_ascii_lowercase().as_str(),
+            "stopped" | "inactive" | "exited" | "created" | "failed"
+        ),
+        _ => matches!(st.to_ascii_lowercase().as_str(), "active" | "running"),
+    };
+    if section == "docker" {
+        if !data.docker.iter().any(|r| r[0] == item && check(&r[2])) {
+            return Err("changed");
+        }
+        if kind == "local" && std::env::var_os("DOCKER_HOST").is_some() {
+            return Err("context");
+        }
+        let out = host_command(
+            kind,
+            name,
+            "docker",
+            &[
+                "context",
+                "inspect",
+                "--format",
+                "{{.Endpoints.docker.Host}}",
+            ],
+        )?;
+        let endpoint = std::str::from_utf8(&out).map_err(|_| "context")?.trim();
+        if !endpoint.starts_with("unix:///") && !endpoint.starts_with("npipe:////./pipe/") {
+            return Err("context");
+        }
+        host_command(
+            kind,
+            name,
+            "docker",
+            &["--host", endpoint, "container", action, "--", item],
+        )?;
+    } else {
+        if !data.services.iter().any(|r| r[0] == item && check(&r[1])) {
+            return Err("changed");
+        }
+        match data.os.as_str() {
+            "Windows" if cfg!(windows) && kind == "local" => {
+                host_command(kind, name, "sc.exe", &[action, item])?;
+            }
+            "Linux" => {
+                host_command(
+                    kind,
+                    name,
+                    "systemctl",
+                    &[
+                        "--no-ask-password",
+                        action,
+                        "--",
+                        &format!("{item}.service"),
+                    ],
+                )?;
+            }
+            _ => return Err("invalid"),
+        }
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod control_tests {
+    use super::*;
+    #[test]
+    fn reject_invalid_requests() {
+        for bad in ["--all", "x y", "$PATH", "a/b", "", ";"] {
+            assert!(!allowed(bad))
+        }
+        assert!(service_allowed("postgresql-x64-16"));
+        assert!(!service_allowed("postgresql-x64-16-extra"));
+        for (kind, section, item, action) in [
+            ("ssh", "docker", "db", "start"),
+            ("local", "services", "system", "stop"),
+            ("local", "docker", "db", "delete"),
+            ("local", "ports", "80", "health"),
+        ] {
+            assert_eq!(operate(kind, "", section, item, action), Err("invalid"))
+        }
+    }
+}
