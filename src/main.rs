@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod project_commands;
 mod versions;
 use devpanel::{Distro, Snapshot};
 #[tauri::command]
@@ -38,6 +39,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             versions::release_info,
             versions::release_task,
+            project_commands::project_action,
             operate,
             inventory,
             distributions,

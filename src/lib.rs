@@ -1,3 +1,4 @@
+pub mod projects;
 use serde::Serialize;
 use std::{
     collections::BTreeMap,

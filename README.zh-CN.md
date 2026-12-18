@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.md) · MIT
 
-这是 Rust + Tauri 2 开发的双语桌面预览版。从侧栏选择主机，查看 TCP 监听端口、进程、服务和 Docker 容器。点击列标题排序，搜索框筛选当前列表。界面跟随系统切换明暗外观，侧栏底部可切换语言并记住选择。
+DevPanel 是一款中英文开发工作台。通过侧栏在“项目”和“环境”之间切换，管理 Git 仓库、开发主机、端口、服务和容器。两页按需加载，共用语言和更新设置。
 
 <!-- gallery -->
 
@@ -20,11 +20,22 @@
 
 <!-- /gallery -->
 
+## 项目
+
+![查看 Git 改动和 GitHub 构建](docs/screenshots/zh-CN/projects.png)
+
+在“项目”中添加可信 Git 仓库，查看分支、改动和最近提交，打开编辑器或终端。点击“查看本机环境”或“查看 Ubuntu 环境”切换到对应主机。返回项目时保留筛选词和选中项。只有主动查询构建和发布时才会通过 curl 向 GitHub 发送公开仓库名称。Git 可能执行仓库配置的过滤器。
+
+“项目”已接替 [ProjectHub](https://github.com/yemuysy/projecthub)。首次打开时，若本地应用数据目录中尚无 DevPanel/projects.json，DevPanel 会从 ProjectHub/settings.json 复制已有列表。原配置保留。从列表移除项目会保留实际仓库。在 Windows 选择“导入 WSL”并确认后，程序启动 Ubuntu 并扫描 /root/workspace 下四层以内的 Git 仓库。刷新不会启动已停止的发行版。
+
+Ctrl + Shift + P 切换到项目，Ctrl + Shift + E 切换到环境，Ctrl + F 搜索，Ctrl + R 刷新。macOS 使用 Command 替代 Ctrl。重启后保留语言和上次打开的页面。
+
+
 可选每 30 秒刷新可见主机，筛选、错误或打开对话框时暂停，切换主机时关闭。支持逐项确认启停本地 Docker 套接字上的容器、部分 Windows 和 systemd 数据库及 Web 服务，包含已运行的 WSL。SSH 仍为只读，不提权。识别到 5432 端口的 PostgreSQL 进程时，可调用 pg_isready 检查所选主机的回环地址是否接受连接，不执行 SQL。端口监听本身不能证明就绪。
 
 ## 开始使用
 
-在 Windows 上完整解压便携包，保持 DevPanel.exe 和 WebView2Loader.dll 位于同一目录。需要 Microsoft Edge WebView2 运行时。预览版未签名，主要用于只读检查主机状态。
+在 Windows 上完整解压便携包。若包含 WebView2Loader.dll，请与 DevPanel.exe 放在同一目录。需要 Microsoft Edge WebView2 运行时，Windows 程序未签名。
 
 - **Windows** 通过系统 PowerShell 读取监听端口、进程名和服务。选择 WSL 发行版查看其内部状态。刷新时跳过已停止的发行版。点击打开终端才主动启动目标，进入工作目录或用户主目录。
 - **Linux** 使用 ss 和 systemd。**macOS** 使用 lsof 和 launchctl，查看当前用户可见的记录。权限不足可能隐藏部分进程名或条目。

@@ -119,7 +119,7 @@ function operation(h,items,code){
 }
 $('poll').onchange=render
 setInterval(()=>{
- if($('poll').checked&&!document.hidden&&!current.busy&&!current.starting&&!current.err&&!document.querySelector('dialog[open]')&&!$('filter').value&&!document.activeElement?.matches('.op'))refresh()
+ if(!showingProjects&&$('poll').checked&&!document.hidden&&!current.busy&&!current.starting&&!current.err&&!document.querySelector('dialog[open]')&&!$('filter').value&&!document.activeElement?.matches('.op'))refresh()
 },30000)
 
 function renderRows(){
@@ -206,7 +206,7 @@ function select(h){
   current=h;sortIndex=0;direction=1;$('filter').value='';tab='ports';
   if(h.busy)render();else void refresh(h);
 }
-$('lang').onchange=e=>{pref=e.target.value;savePrefs();render()};
+$('lang').onchange=e=>{pref=e.target.value;savePrefs();render();if(showingProjects)projectPane.show()};
 $('filter').oninput=renderRows;
 $('refresh').onclick=()=>refresh();
 $('add').onclick=()=>{$('validation').textContent='';$('target').value='';$('dialog').showModal();$('target').focus()};
@@ -237,13 +237,55 @@ $('collapse').onclick=()=>{
 document.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]')||!(e.metaKey||e.ctrlKey)||e.altKey)return;
   const k=e.key.toLowerCase();
+  if(e.shiftKey && (k==='p'||k==='e')){
+    e.preventDefault();switchPage(k==='p');return
+  }
+  if(showingProjects){
+    if(k==='f'){e.preventDefault();projectPane.search()}
+    if(k==='r'){e.preventDefault();projectPane.reload()}
+    return
+  }
   if(k==='f'){e.preventDefault();$('filter').focus();$('filter').select()}
   if(k==='r'){e.preventDefault();refresh()}
   if(k==='b'){e.preventDefault();$('collapse').click()}
   if(['1','2','3'].includes(k)){e.preventDefault();choose(kinds[Number(k)-1])}
 });
 document.querySelectorAll('[data-icon]').forEach(e=>icon(e,e.dataset.icon));
-refresh();
+let showingProjects = false;
+let environmentStarted = false;
+function switchPage(projects, load = true) {
+  if (showingProjects === projects && (projects || environmentStarted) && load) return;
+  showingProjects = projects;
+  $('sidebar').hidden = false;
+  $('collapse').setAttribute('aria-expanded','true');
+  $('envTab').setAttribute('aria-pressed',String(!projects));
+  $('projectTab').setAttribute('aria-pressed',String(projects));
+  $('environment').hidden = projects;
+  for (const id of ['hosts','add','opt']) $(id).hidden = projects;
+  $('projectSidebar').hidden = !projects;
+  $('projectPanel').hidden = !projects;
+  try { localStorage.setItem('workspace',projects?'projects':'environment') }
+  catch { $('status').textContent = t('storeError') }
+  if (projects) projectPane.show();
+  else if (load && !environmentStarted) { environmentStarted=true;refresh() }
+}
+async function openProjectEnvironment(wsl) {
+  switchPage(false,false);
+  environmentStarted=true;
+  if (!wsl) {select(local);return}
+  await updateWSL();
+  if (showingProjects) return;
+  const ubuntu = distros.find(h=>h.name==='Ubuntu');
+  if (ubuntu) select(ubuntu);
+  else {
+    $('feedback').textContent=t(wslError?'wslerr':'missing');
+    $('feedback').hidden=false;
+  }
+}
+$('envTab').onclick=()=>switchPage(false);
+$('projectTab').onclick=()=>switchPage(true);
+render();
+switchPage(localStorage.getItem('workspace')==='projects');
 
 ;(()=>{
  if(!window.__TAURI__?.core?.invoke)return;

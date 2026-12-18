@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · English · MIT
 
-A bilingual Rust + Tauri 2 desktop preview for inspecting your development environments on demand. Choose a computer in the sidebar, then filter or sort TCP listeners, services and Docker containers. The interface follows the system appearance. Select a language at the bottom of the sidebar to override the system language.
+DevPanel combines Git projects and development environments in one bilingual Rust and Tauri desktop app. Switch between Projects and Environments in the sidebar. The two views load independently and share one language setting.
 
 <!-- gallery -->
 
@@ -20,11 +20,22 @@ App interface shown with sample data.
 
 <!-- /gallery -->
 
+## Projects
+
+![Git status and GitHub activity](docs/screenshots/en/projects.png)
+
+Open **Projects** to add a trusted Git root, view branches, changes and recent commits, and open your editor or terminal. Select **Local environment** or **Ubuntu environment** to inspect its host. Return to Projects to keep your filter and selection. Checking GitHub builds and releases sends the public repository name to GitHub only on request. This requires curl. Git may run filters configured by a repository.
+
+The Projects view replaces [ProjectHub](https://github.com/yemuysy/projecthub). The first time you open it, DevPanel copies an existing ProjectHub/settings.json to DevPanel/projects.json in local application data if the destination does not exist. The original file is preserved. Removing an entry keeps the repository. On Windows, **Import WSL** starts Ubuntu after confirmation and discovers Git repositories within four levels of /root/workspace. Refreshing a stopped distribution does not start it.
+
+Use Ctrl (Command on macOS) with Shift+P for Projects, Shift+E for Environments, F for search or R for refresh. The last view and language persist across restarts.
+
+
 Enable 30-second refresh for the visible host. Filtering, errors and dialogs suspend polling. Changing hosts turns it off. Confirm a single start or stop for local Docker sockets or recognized Windows and systemd database and web services, including running WSL targets. SSH remains read-only. No elevation. On a recognized PostgreSQL listener on 5432, run pg_isready against loopback to test readiness. No SQL is run. A listening port alone is inconclusive.
 
 ## Getting started
 
-On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. This release focuses on read-only host inspection.
+On Windows, extract the full portable ZIP. Keep any included WebView2Loader.dll next to DevPanel.exe. Microsoft Edge WebView2 Runtime is required. Windows builds are unsigned.
 
 - **Windows** uses Windows PowerShell for TCP listeners, process names and services. Select a WSL distribution to inspect it. Refresh skips stopped distributions. Open terminal explicitly starts the selected distribution in its workspace or home directory.
 - **Linux** uses ss and systemd where available. **macOS** uses lsof and launchctl for the current user. Permissions may hide records or process names.

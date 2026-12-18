@@ -1,0 +1,219 @@
+use serde_json::{json, Value};
+
+#[cfg(windows)]
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+type R<T> = Result<T, &'static str>;
+fn id(v: &Value) -> R<usize> {
+    v["id"].as_u64().map(|i| i as usize).ok_or("missing")
+}
+fn open_path(path: &str) -> R<Value> {
+    #[cfg(windows)]
+    let mut c = cmd("explorer.exe");
+    #[cfg(target_os = "linux")]
+    let mut c = cmd("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut c = cmd("open");
+    c.arg(path).spawn().map_err(|_| "openError")?;
+    Ok(Value::Null)
+}
+#[tauri::command]
+pub async fn project_action(op: String, data: Value) -> R<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let _lock = LOCK
+            .get_or_init(|| Mutex::new(()))
+            .try_lock()
+            .map_err(|_| "busy")?;
+        dispatch(&op, &data)
+    })
+    .await
+    .map_err(|_| "failed")?
+}
+use devpanel::projects::{self, cmd, wsl_active, Project};
+fn cloud(path: &str) -> R<Value> {
+    let url = format!("https://api.github.com/repos/{path}");
+    let output = cmd("curl")
+        .args([
+            "-q",
+            "-fsS",
+            "--max-time",
+            "12",
+            "--proto",
+            "=https",
+            "--max-filesize",
+            "1500000",
+            &url,
+        ])
+        .output()
+        .map_err(|_| "network")?;
+    if !output.status.success() {
+        return Err("network");
+    }
+    serde_json::from_slice(&output.stdout).map_err(|_| "network")
+}
+fn dispatch(op: &str, data: &Value) -> R<Value> {
+    let root = dirs::data_local_dir().ok_or("config")?;
+    let mut items = projects::load(&root)?;
+    let save = |items: &[Project]| projects::store(&root, items, true);
+    match op {
+        "add" => {
+            let Some(path) = rfd::FileDialog::new().pick_folder() else {
+                return Ok(Value::Null);
+            };
+            let p = Project {
+                path: dunce::canonicalize(path)
+                    .map_err(|_| "missing")?
+                    .display()
+                    .to_string(),
+                wsl: false,
+            };
+            if !p.valid() {
+                return Err("git");
+            }
+            if !items.contains(&p) {
+                items.push(p);
+                save(&items)?
+            }
+        }
+        "wsl" => {
+            if !cfg!(windows) {
+                return Err("platform");
+            }
+            let o = cmd("wsl.exe")
+                .args([
+                    "-d",
+                    "Ubuntu",
+                    "--cd",
+                    "/root/workspace",
+                    "--exec",
+                    "find",
+                    ".",
+                    "-maxdepth",
+                    "4",
+                    "-name",
+                    ".git",
+                    "-prune",
+                    "-print0",
+                ])
+                .output()
+                .map_err(|_| "missing")?;
+            if !o.status.success() {
+                return Err("missing");
+            }
+            for s in String::from_utf8_lossy(&o.stdout).split('\0') {
+                if let Some(rel) = s.strip_prefix("./").and_then(|x| x.strip_suffix("/.git")) {
+                    let p = Project {
+                        path: format!("/root/workspace/{rel}"),
+                        wsl: true,
+                    };
+                    if p.valid() && !items.contains(&p) {
+                        items.push(p)
+                    }
+                }
+            }
+            save(&items)?;
+        }
+        "list" => (),
+        other => {
+            let i = id(data)?;
+            let p = items.get(i).ok_or("missing")?;
+            if data["path"].as_str() != Some(p.path.as_str())
+                || data["wsl"].as_bool() != Some(p.wsl)
+            {
+                return Err("missing");
+            }
+            if other == "forget" {
+                items.remove(i);
+                save(&items)?;
+                return Ok(Value::Null);
+            }
+            if !p.valid() {
+                return Err("missing");
+            }
+            if p.wsl && !wsl_active() {
+                return Err("stopped");
+            }
+            let name = if p.wsl {
+                format!(r"\\wsl.localhost\Ubuntu{}", p.path.replace('/', r"\"))
+            } else {
+                p.path.clone()
+            };
+            match other {
+                "open" => return open_path(&name),
+                "terminal" => {
+                    #[cfg(windows)]
+                    {
+                        let mut c = cmd("wt.exe");
+                        if p.wsl {
+                            c.args(["wsl.exe", "-d", "Ubuntu", "--cd", &p.path]);
+                        } else {
+                            c.args(["-d", &p.path]);
+                        }
+                        c.spawn().map_err(|_| "openError")?;
+                    }
+                    #[cfg(target_os = "linux")]
+                    cmd("x-terminal-emulator")
+                        .current_dir(Path::new(&name))
+                        .spawn()
+                        .map_err(|_| "openError")?;
+                    #[cfg(target_os = "macos")]
+                    cmd("open")
+                        .args(["-a", "Terminal", &name])
+                        .spawn()
+                        .map_err(|_| "openError")?;
+                    return Ok(Value::Null);
+                }
+                "editor" => {
+                    #[cfg(windows)]
+                    let editors = {
+                        let mut choices = Vec::new();
+                        if let Ok(exe) = std::env::current_exe() {
+                            if let Some(dir) = exe.parent() {
+                                let app_dir = if dir.file_name().is_some_and(|n| n == "Preview") {
+                                    dir.parent().unwrap_or(dir)
+                                } else {
+                                    dir
+                                };
+                                if let Some(parent) = app_dir.parent() {
+                                    choices.push(parent.join("VSCodium/VSCodium.exe"));
+                                }
+                            }
+                        }
+                        choices.extend([PathBuf::from("codium.exe"), PathBuf::from("code.exe")]);
+                        choices
+                    };
+                    #[cfg(not(windows))]
+                    let editors = vec![PathBuf::from("codium"), PathBuf::from("code")];
+                    for editor in editors {
+                        if Command::new(editor).arg(&name).spawn().is_ok() {
+                            return Ok(Value::Null);
+                        }
+                    }
+                    return Err("openError");
+                }
+                "cloud" | "repo" => {
+                    let meta = p.inspect(i, true);
+                    let slug = meta["slug"].as_str().ok_or("git")?;
+                    if other == "repo" {
+                        return open_path(&format!("https://github.com/{slug}"));
+                    }
+                    let runs = cloud(&format!("{slug}/actions/runs?per_page=1"))?;
+                    let release = cloud(&format!("{slug}/releases?per_page=1"))?;
+                    let latest = &runs["workflow_runs"][0];
+                    return Ok(
+                        json!({"status":latest["conclusion"].as_str().or(latest["status"].as_str()),"version":release[0]["tag_name"]}),
+                    );
+                }
+                _ => return Err("failed"),
+            }
+        }
+    }
+    let running = items.iter().any(|p| p.wsl) && wsl_active();
+    Ok(json!(items
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.inspect(i, running))
+        .collect::<Vec<_>>()))
+}
