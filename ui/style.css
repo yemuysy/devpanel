@@ -138,5 +138,11 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #project-view .danger,#project-notice.error{color:var(--warn)}
 #project-view .danger{padding:8px 0;font-size:13px}
 #project-form{margin:14px 0;line-height:1.6}
+#project-modal:has(#project-wslRoot){width:min(500px,92vw)}
+#project-modal label{font-weight:600;margin:16px 0 3px}
+#project-wslRoot{font:14px/1.5 ui-monospace,Consolas,monospace;margin-bottom:5px}
+#project-modal .wslHint,#project-wslStatus{font-size:13px;color:var(--muted);margin:0}
+#project-wslStatus:not(:empty){margin-top:9px}
+#project-wslStatus.error{color:var(--warn)}
 #project-modal h2{font-size:19px}
 @media(max-width:950px){#projectPanel{padding:16px 14px 0}#project-bar button{padding:6px 10px}}

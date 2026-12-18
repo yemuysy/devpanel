@@ -26,7 +26,11 @@ App interface shown with sample data.
 
 Open **Projects** to add a trusted Git root, view branches, changes and recent commits, and open your editor or terminal. Select **Local environment** or **Ubuntu environment** to inspect its host. Return to Projects to keep your filter and selection. Checking GitHub builds and releases sends the public repository name to GitHub only on request. This requires curl. Git may run filters configured by a repository.
 
-The Projects view replaces [ProjectHub](https://github.com/yemuysy/projecthub). The first time you open it, DevPanel copies an existing ProjectHub/settings.json to DevPanel/projects.json in local application data if the destination does not exist. The original file is preserved. Removing an entry keeps the repository. On Windows, **Import WSL** starts Ubuntu after confirmation and discovers Git repositories within four levels of /root/workspace. Refreshing a stopped distribution does not start it.
+The Projects view replaces [ProjectHub](https://github.com/yemuysy/projecthub). The first time you open it, DevPanel copies an existing ProjectHub/settings.json to DevPanel/projects.json in local application data if the destination does not exist. The original file is preserved. Removing an entry keeps the repository.
+
+On Windows, choose **Projects → Import WSL**. Replace the default `/root/workspace` with an absolute Ubuntu folder such as `/home/alex/code` or `/mnt/d/Code`. You can also paste an Ubuntu share path from File Explorer. Press Enter or select **Import** to start Ubuntu and scan the selected folder and up to four levels below it. Only import trusted Git projects. The last successfully scanned path is remembered on this device. Existing projects are kept and duplicate paths are skipped. Canceling or a failed scan leaves the list and saved path unchanged. Refreshing a stopped distribution does not start it.
+
+![Choose the Ubuntu folder for Git projects](docs/screenshots/en/import-wsl.png)
 
 Use Ctrl (Command on macOS) with Shift+P for Projects, Shift+E for Environments, F for search or R for refresh. The last view and language persist across restarts.
 

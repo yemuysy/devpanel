@@ -26,7 +26,11 @@ DevPanel 是一款中英文开发工作台。通过侧栏在“项目”和“�
 
 在“项目”中添加可信 Git 仓库，查看分支、改动和最近提交，打开编辑器或终端。点击“查看本机环境”或“查看 Ubuntu 环境”切换到对应主机。返回项目时保留筛选词和选中项。只有主动查询构建和发布时才会通过 curl 向 GitHub 发送公开仓库名称。Git 可能执行仓库配置的过滤器。
 
-“项目”已接替 [ProjectHub](https://github.com/yemuysy/projecthub)。首次打开时，若本地应用数据目录中尚无 DevPanel/projects.json，DevPanel 会从 ProjectHub/settings.json 复制已有列表。原配置保留。从列表移除项目会保留实际仓库。在 Windows 选择“导入 WSL”并确认后，程序启动 Ubuntu 并扫描 /root/workspace 下四层以内的 Git 仓库。刷新不会启动已停止的发行版。
+“项目”已接替 [ProjectHub](https://github.com/yemuysy/projecthub)。首次打开时，若本地应用数据目录中尚无 DevPanel/projects.json，DevPanel 会从 ProjectHub/settings.json 复制已有列表。原配置保留。从列表移除项目会保留实际仓库。
+
+在 Windows 打开“项目 → 导入 WSL”。将默认的 `/root/workspace` 改成 Ubuntu 绝对路径，例如 `/home/alex/code` 或 `/mnt/d/Code`，也可以粘贴资源管理器中的 Ubuntu 共享路径。按回车或点击“导入”后启动 Ubuntu，扫描所选目录本身及下方四层。请只导入可信的 Git 项目。程序会在本机记住上次扫描成功的路径，保留已有项目并跳过重复路径。取消或扫描失败不会更改清单和已保存的路径。刷新不会启动已停止的发行版。
+
+![选择 Ubuntu 项目目录](docs/screenshots/zh-CN/import-wsl.png)
 
 Ctrl + Shift + P 切换到项目，Ctrl + Shift + E 切换到环境，Ctrl + F 搜索，Ctrl + R 刷新。macOS 使用 Command 替代 Ctrl。重启后保留语言和上次打开的页面。
 

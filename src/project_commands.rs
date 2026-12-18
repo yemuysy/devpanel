@@ -56,6 +56,7 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
     let root = dirs::data_local_dir().ok_or("config")?;
     let mut items = projects::load(&root)?;
     let save = |items: &[Project]| projects::store(&root, items, true);
+    let mut imported = None;
     match op {
         "add" => {
             let Some(path) = rfd::FileDialog::new().pick_folder() else {
@@ -80,39 +81,38 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
             if !cfg!(windows) {
                 return Err("platform");
             }
+            let folder = data["root"]
+                .as_str()
+                .and_then(projects::wsl_root)
+                .ok_or("wslInvalid")?;
+            // No shell or fallback working directory. Depth 5 counts the .git marker itself.
             let o = cmd("wsl.exe")
                 .args([
                     "-d",
                     "Ubuntu",
-                    "--cd",
-                    "/root/workspace",
                     "--exec",
-                    "find",
-                    ".",
+                    "/usr/bin/find",
+                    "-H",
+                    &folder,
                     "-maxdepth",
-                    "4",
+                    "5",
                     "-name",
                     ".git",
                     "-prune",
                     "-print0",
                 ])
                 .output()
-                .map_err(|_| "missing")?;
+                .map_err(|_| "wslScan")?;
             if !o.status.success() {
-                return Err("missing");
+                return Err("wslScan");
             }
-            for s in String::from_utf8_lossy(&o.stdout).split('\0') {
-                if let Some(rel) = s.strip_prefix("./").and_then(|x| x.strip_suffix("/.git")) {
-                    let p = Project {
-                        path: format!("/root/workspace/{rel}"),
-                        wsl: true,
-                    };
-                    if p.valid() && !items.contains(&p) {
-                        items.push(p)
-                    }
-                }
+            let before = items.len();
+            let matched = projects::merge_wsl(&mut items, &folder, &o.stdout);
+            let added = items.len() - before;
+            if added > 0 {
+                save(&items)?;
             }
-            save(&items)?;
+            imported = Some((folder, matched, added));
         }
         "list" => (),
         other => {
@@ -210,9 +210,14 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
         }
     }
     let running = items.iter().any(|p| p.wsl) && wsl_active();
-    Ok(json!(items
+    let rows = items
         .iter()
         .enumerate()
         .map(|(i, p)| p.inspect(i, running))
-        .collect::<Vec<_>>()))
+        .collect::<Vec<_>>();
+    if let Some((folder, matched, added)) = imported {
+        Ok(json!({"root":folder,"matched":matched,"added":added,"rows":rows}))
+    } else {
+        Ok(json!(rows))
+    }
 }

@@ -7,6 +7,12 @@ const projectsFixture = [
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
 if(cmd==='project_action'){
   projectCalls++;
+  if(args.op==='wsl'){
+    const root=args.data.root;
+    if(root==='bad')throw 'wslInvalid';
+    if(root==='/missing')throw 'wslScan';
+    return {rows:projectsFixture,root,added:0,matched:root==='/empty'?0:1};
+  }
   if(args.op==='cloud')return {status:'success',version:'v1.2.0'};
   if(args.op!=='list')throw Error('Unexpected project action');
   return projectsFixture;
@@ -75,6 +81,36 @@ check($('project-view').innerText.includes('feature/search')&&projectCalls===2,'
 check($('project-view').scrollWidth<=$('project-view').clientWidth&&document.body.scrollWidth<=innerWidth,'project width');
 check(localStorage.getItem('workspace')==='projects','workspace selection');
 $('project-search').value='';$('project-search').dispatchEvent(new Event('input'));
+if(action('wsl')){
+  const field=()=>$('project-wslRoot');
+  const storage='project.wslRoot';
+  localStorage.removeItem(storage);
+  action('wsl').click();
+  check(document.activeElement===field() && field().value==='/root/workspace','WSL default');
+  field().value='/cancel';action('cancel').click();
+  check(!localStorage.getItem(storage)&&projectCalls===2,'cancel import');
+  action('wsl').click();
+  const dialog=$('project-modal');
+  check(dialog.scrollWidth<=dialog.clientWidth && dialog.getBoundingClientRect().bottom<innerHeight,'modal layout');
+  for(const invalid of ['bad','/missing']){
+    field().value=invalid;action('wslImport').click();await wait();
+    check(dialog.open && field().value===invalid && $('project-wslStatus').innerText && !localStorage.getItem(storage),'invalid path');
+  }
+  field().value='/empty';
+  field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));await wait();
+  check(!dialog.open && localStorage.getItem(storage)==='/empty' && $('project-notice').innerText===projectMessages.wslEmpty[language==='zh'?0:1],'empty');
+  action('wsl').click();
+  const custom='/home/开发 目录/team repos';
+  field().value=custom;action('wslImport').click();await wait();
+  check(!dialog.open && $('project-notice').innerText===projectMessages.wslKnown[language==='zh'?0:1],'deduplicate');
+  action('wsl').click();
+  check(field().value===custom,'remember path');
+  if(!location.hash.includes('import')){
+    action('cancel').click();
+    $('project-item1').click();
+    action('cloud').click();await wait();
+  }
+}
 if(!location.hash.includes('projects')){
  $('envTab').click();await wait();
  if(location.hash.includes('docker')) document.querySelectorAll('#tabs button')[2].click();

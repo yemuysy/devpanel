@@ -22,9 +22,10 @@ const projectPane = (() => {
     e.dataset.key = key;
     return e;
   }
-  function notify(key, bad = false) {
+  function notify(key, bad = false, count = '') {
+    $('notice').dataset.count = count;
     $('notice').dataset.message = key;
-    $('notice').textContent = t(key);
+    $('notice').textContent = t(key).replace('{count}', count);
     $('notice').className = bad ? 'error' : '';
   }
   function ask(title, text) {
@@ -150,7 +151,7 @@ const projectPane = (() => {
   }
   function render() {
     $('title').textContent = t('title');
-    $('notice').textContent = t($('notice').dataset.message || '');
+    $('notice').textContent = t($('notice').dataset.message || '').replace('{count}', $('notice').dataset.count || '');
     $('search').placeholder = t('search');
     $('search').setAttribute('aria-label', t('search'));
     $('listTitle').textContent = t('library') + '   ·   ' + rows.length;
@@ -188,18 +189,75 @@ const projectPane = (() => {
         r.branch.split('...')[0] +
         '  ·  ' +
         (r.count || t('clean'));
-  const tools = () =>
-    navigator.userAgent.includes('Windows')
-      ? [
-          btn('wsl', async () => {
-            if (await ask('wsl', 'wslAsk'))
-              task(async () => {
-                update(await rpc('wsl'));
-                details = null;
-              });
-          }),
-        ]
-      : [];
+  const tools = () => navigator.userAgent.includes('Windows') ? [btn('wsl', importWsl)] : [];
+
+  function importWsl() {
+    const modal = $('modal');
+    const field = make('input');
+    field.id = 'project-wslRoot';
+    field.placeholder = '/home/alex/code';
+    field.spellcheck = false;
+    field.autocomplete = 'off';
+    field.value = localStorage.getItem('project.wslRoot') || '/root/workspace';
+    const label = make('label', t('wslFolder'));
+    label.htmlFor = field.id;
+    const hint = make('p', t('wslHint'), 'wslHint');
+    hint.id = 'project-wslHint';
+    const status = make('p');
+    status.id = 'project-wslStatus';
+    status.setAttribute('role', 'status');
+    field.setAttribute('aria-describedby', hint.id + ' ' + status.id);
+    const cancel = btn('cancel', () => modal.close());
+    const submit = btn('wslImport', scan, 'primary');
+    field.oninput = () => {
+      status.textContent = '';
+      field.removeAttribute('aria-invalid');
+      submit.disabled = !field.value.trim();
+    };
+    field.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        submit.click();
+      }
+    };
+    $('question').textContent = t('wsl');
+    $('form').replaceChildren(make('p', t('wslAsk')), label, field, hint, status);
+    $('choices').replaceChildren(cancel, submit);
+    modal.oncancel = (event) => { if (busy) event.preventDefault(); };
+    modal.showModal();
+    field.focus();
+    field.select();
+
+    async function scan() {
+      if (busy || !field.value.trim()) return;
+      busy = field.readOnly = cancel.disabled = submit.disabled = true;
+      status.className = '';
+      status.textContent = t('wslScanning');
+      try {
+        const result = await rpc('wsl', {root: field.value});
+        try { localStorage.setItem('project.wslRoot', result.root); } catch {}
+        update(result.rows);
+        details = null;
+        if (result.added) {
+          $('search').value = '';
+          selected = rows.length - result.added;
+        }
+        notify(result.added ? 'wslAdded' : result.matched ? 'wslKnown' : 'wslEmpty', false, result.added);
+        modal.close();
+      } catch (e) {
+        status.className = 'error';
+        status.textContent = t(Object.hasOwn(projectMessages, e) ? e : 'failed');
+        field.setAttribute('aria-invalid', 'true');
+      } finally {
+        busy = field.readOnly = cancel.disabled = submit.disabled = false;
+        if (modal.open) field.focus();
+        else {
+          render();
+          $('bar').querySelector('[data-key="wsl"]')?.focus();
+        }
+      }
+    }
+  }
   function detail(r) {
     if (!r) return;
     if (r.error) {

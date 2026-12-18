@@ -86,13 +86,70 @@ pub fn github_url(s: &str) -> Option<String> {
     }
     Some(path.into())
 }
+// Parse Linux paths lexically, even on a Windows host. Accept Explorer's Ubuntu shares.
+pub fn wsl_root(input: &str) -> Option<String> {
+    let converted;
+    let path = if let Some(share) = input.strip_prefix(r"\\") {
+        let mut parts = share.splitn(3, '\\');
+        let host = parts.next()?;
+        if !(host.eq_ignore_ascii_case("wsl.localhost") || host.eq_ignore_ascii_case("wsl$"))
+            || !parts.next()?.eq_ignore_ascii_case("Ubuntu")
+        {
+            return None;
+        }
+        converted = format!("/{}", parts.next()?.replace('\\', "/"));
+        &converted
+    } else {
+        input
+    };
+    if !path.starts_with('/') || path.contains('\\') || path.chars().any(char::is_control) {
+        return None;
+    }
+    let mut root = String::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => continue,
+            ".." => return None,
+            _ => {
+                root.push('/');
+                root.push_str(part);
+            }
+        }
+    }
+    (!root.is_empty()).then_some(root)
+}
+
+// find prints NUL-separated absolute .git markers, including the chosen folder itself.
+pub fn merge_wsl(items: &mut Vec<Project>, root: &str, output: &[u8]) -> usize {
+    let mut matched = 0;
+    for marker in output.split(|&b| b == 0) {
+        let Ok(marker) = std::str::from_utf8(marker) else {
+            continue;
+        };
+        let Some(path) = marker.strip_suffix("/.git") else {
+            continue;
+        };
+        if !(path == root || path.strip_prefix(root).is_some_and(|s| s.starts_with('/')))
+            || wsl_root(path).as_deref() != Some(path)
+        {
+            continue;
+        }
+        matched += 1;
+        let project = Project {
+            path: path.to_owned(),
+            wsl: true,
+        };
+        if !items.contains(&project) {
+            items.push(project);
+        }
+    }
+    matched
+}
+
 impl Project {
     pub fn valid(&self) -> bool {
         if self.wsl {
-            cfg!(windows)
-                && self.path.starts_with("/root/workspace/")
-                && !self.path.contains("..")
-                && !self.path.contains(['\n', '\r'])
+            cfg!(windows) && wsl_root(&self.path).as_deref() == Some(self.path.as_str())
         } else {
             let p = std::path::Path::new(&self.path);
             p.is_absolute() && p.join(".git").exists()
@@ -196,6 +253,49 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_wsl_roots() {
+        for (raw, expected) in [
+            ("/home/alex/项目 目录//./", "/home/alex/项目 目录"),
+            ("/mnt/d/my..repo", "/mnt/d/my..repo"),
+            (r"\\wsl.localhost\Ubuntu\root\workspace\", "/root/workspace"),
+            (r"\\wsl$\ubuntu\home\alex", "/home/alex"),
+        ] {
+            assert_eq!(wsl_root(raw).as_deref(), Some(expected));
+        }
+        for raw in [
+            "",
+            "/",
+            "//",
+            "~/work",
+            "projects",
+            "/home/../etc",
+            "/a\nb",
+            "/a\0b",
+            r"C:\temp",
+            r"\\wsl$\Debian\work",
+            r"\\server\Ubuntu\work",
+        ] {
+            assert_eq!(wsl_root(raw), None, "{raw}");
+        }
+    }
+    #[test]
+    fn import_includes_root_and_nested_repositories_only_once() {
+        let mut items = vec![Project {
+            path: "/root/workspace/previous".into(),
+            wsl: true,
+        }];
+        let data=b"/opt/work/.git\0/opt/work/sub dir/.git\0/opt/work2/.git\0/opt/work/../escape/.git\0/opt/work/\xff/.git\0";
+        for _ in 0..2 {
+            assert_eq!(merge_wsl(&mut items, "/opt/work", data), 2);
+            assert_eq!(items.len(), 3);
+            assert_eq!(items[1].path, "/opt/work");
+            assert_eq!(items[2].path, "/opt/work/sub dir");
+        }
+        assert_eq!(merge_wsl(&mut items, "/empty", b""), 0);
+        assert_eq!(items.len(), 3);
+    }
+
     #[test]
     fn import_only_once_and_preserve_legacy() {
         let temp = tempfile::tempdir().unwrap();
