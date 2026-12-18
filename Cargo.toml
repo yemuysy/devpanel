@@ -1,0 +1,23 @@
+[package]
+name = "devpanel"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "On-demand desktop environment inspector"
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build"]
+[dependencies]
+tauri = { version = "2.13.1", features = ["custom-protocol"], optional = true }
+serde = { version = "1", features = ["derive"] }
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+[profile.release]
+strip = true
+opt-level = 2
+[profile.dev]
+debug = 0
+[[bin]]
+name = "DevPanel"
+path = "src/main.rs"
+required-features = ["desktop"]

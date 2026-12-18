@@ -1,37 +1,29 @@
-﻿# DevPanel 开发面板
+# DevPanel
 
-Windows x64 桌面工具，用于检查 Ubuntu、Portainer、Vaultwarden 和 Restic 仓库。采用 C#、WPF 和 .NET Framework 4.8，无第三方依赖。退出即关闭，不创建后台服务或启动项。
+[简体中文](README.zh-CN.md) · English · MIT
 
-## 构建
+A bilingual Rust + Tauri 2 desktop preview for inspecting your development environments on demand. Choose a computer in the sidebar, then filter or sort TCP listeners, services and Docker containers. The interface follows the system appearance. Select a language at the bottom of the sidebar to override the system language.
 
-在 Windows 上安装或启用 .NET Framework 4.8 和 WSL 2。打开项目目录，在 PowerShell 中运行以下命令首次创建本地配置。已有配置时跳过复制。
+## Getting started
 
-```powershell
-Copy-Item -LiteralPath .\LocalSettings.example.cs -Destination .\LocalSettings.cs
-```
+On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. The old Windows app can coexist with this preview. The previous WPF code is under [legacy](legacy/). Its health checks and backup shortcuts have not yet moved to the new UI.
 
-编辑 `LocalSettings.cs`，将 `ip` 改为本机提供局域网服务的 IPv4 地址，`repos` 改为 Restic 仓库的上级目录，`backup` 改为备份管理器的可执行文件路径。保存后运行以下命令。
+- **Windows** uses Windows PowerShell for TCP listeners, process names and services. Select a WSL distribution to inspect it. Refresh skips stopped distributions. Open terminal explicitly starts the selected distribution in its workspace or home directory.
+- **Linux** uses ss and systemd where available. **macOS** uses lsof and launchctl for the current user. Permissions may hide records or process names.
+- **Docker** lists containers through the host's configured CLI context. A missing CLI, inaccessible engine and empty list are different states. A listening port does not establish application health.
+- **Remote Unix hosts** require the OS OpenSSH client, a verified host key and key-based login. First verify the host using your usual SSH client. Add a trusted alias or user@host in DevPanel. Use an SSH config alias for nonstandard ports or IPv6. DevPanel sends a fixed inspection script to sh, without a password prompt. The selected host must have the relevant commands in its PATH. Host addresses and language are stored in the local webview profile. Remove forgets the address, leaving SSH configuration unchanged.
 
-```powershell
-.\Build.ps1
-.\DevPanel.exe
-```
+Use Ctrl on Windows/Linux or Command on macOS with F to search, R to refresh, B to toggle the sidebar, and 1–3 to switch lists. Closing the window does not terminate your services. No automated service changes, database writes or background monitoring.
 
-本地配置已加入 Git 忽略清单。构建时会把这三项常量编入程序，更改后需要重新编译。缺少本地配置时使用示例值，局域网检查和备份入口可能不可用。无需管理员权限。生成的可执行文件未签名。
+## Build and test
 
-## 使用
+Install Rust stable and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the target OS. No frontend install is required. Use Node.js for translation tests only.
 
-- 打开面板和刷新状态不会唤醒 Ubuntu。点击启动终端会进入 Ubuntu 的 `/root/workspace`，约五秒后自动刷新一次。使用期间请保持终端开启。关闭面板不会终止 WSL 或容器。
-- Portainer 只检查本机 9443 端口是否监听。容器健康状况请在管理页面确认。
-- Ubuntu 运行时，面板通过 HTTPS 请求 localhost 的 18443 端口和本机局域网地址的 8443 端口，路径均为 `/alive`。只有 HTTP 200 且响应能解析为时间才视为正常。请求不带凭据，不使用代理，不跟随重定向。只有本机持有指定 IP 时才检查局域网入口。其他设备的连通性需单独验证。
-- 点击检查目录才读取备份目录。仅统计一级子目录中的 Restic 配置和快照文件，不解密、删除或恢复数据。完整性需用备份工具另行校验。
-- 服务说明按钮指向 Windows 桌面的 `Docker 服务说明.md`。面板不会更改网络配置。
+~~~sh
+cargo test --locked --no-default-features
+node --check ui/app.js
+node tests/messages.cjs
+cargo build --locked --release
+~~~
 
-## 测试
-
-```powershell
-.\Check.ps1
-.\Test.exe
-```
-
-测试会在当前目录的 `work` 下生成模拟仓库，验证发行版识别、按钮状态及快照文件判断。另有两项只读检查会查询本机 WSL 状态和配置的仓库目录。测试不会启动 Ubuntu 或连接密码库。
+Run the native DevPanel executable in target/release. For the Windows GNU target also ship the sibling WebView2Loader.dll. A cross-build is not a native runtime test. Local integration tests query your own machine and, on Windows, an already running Ubuntu distribution. They do not connect to a remote host. Use test machines for remote validation.
