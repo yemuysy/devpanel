@@ -1,6 +1,5 @@
 use serde_json::{json, Value};
 
-#[cfg(windows)]
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
@@ -155,7 +154,7 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
                     }
                     #[cfg(target_os = "linux")]
                     cmd("x-terminal-emulator")
-                        .current_dir(Path::new(&name))
+                        .current_dir(&name)
                         .spawn()
                         .map_err(|_| "openError")?;
                     #[cfg(target_os = "macos")]
