@@ -1,0 +1,8 @@
+LocalSettings.cs
+*.exe
+*.pdb
+*.zip
+work/
+.vs/
+bin/
+obj/
