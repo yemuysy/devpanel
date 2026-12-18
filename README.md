@@ -6,7 +6,7 @@ A bilingual Rust + Tauri 2 desktop preview for inspecting your development envir
 
 ## Getting started
 
-On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. The old Windows app can coexist with this preview. The previous WPF code is under [legacy](legacy/). Its health checks and backup shortcuts have not yet moved to the new UI.
+On Windows, extract the entire portable ZIP. Keep DevPanel.exe and WebView2Loader.dll together. The preview requires Microsoft Edge WebView2 Runtime and is unsigned. This release focuses on read-only host inspection.
 
 - **Windows** uses Windows PowerShell for TCP listeners, process names and services. Select a WSL distribution to inspect it. Refresh skips stopped distributions. Open terminal explicitly starts the selected distribution in its workspace or home directory.
 - **Linux** uses ss and systemd where available. **macOS** uses lsof and launchctl for the current user. Permissions may hide records or process names.

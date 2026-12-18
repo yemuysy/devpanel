@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-在 Windows 上完整解压便携包，保持 DevPanel.exe 和 WebView2Loader.dll 位于同一目录。需要 Microsoft Edge WebView2 运行时。预览版未签名，可与原有 Windows 版共存。[旧版 WPF 源码](legacy/)仍保留。密码库健康检查和备份入口尚未迁移。
+在 Windows 上完整解压便携包，保持 DevPanel.exe 和 WebView2Loader.dll 位于同一目录。需要 Microsoft Edge WebView2 运行时。预览版未签名，主要用于只读检查主机状态。
 
 - **Windows** 通过系统 PowerShell 读取监听端口、进程名和服务。选择 WSL 发行版查看其内部状态。刷新时跳过已停止的发行版。点击打开终端才主动启动目标，进入工作目录或用户主目录。
 - **Linux** 使用 ss 和 systemd。**macOS** 使用 lsof 和 launchctl，查看当前用户可见的记录。权限不足可能隐藏部分进程名或条目。
