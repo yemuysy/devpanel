@@ -28,7 +28,9 @@ Open **Projects** to add a trusted Git root, view branches, changes and recent c
 
 The Projects view replaces [ProjectHub](https://github.com/yemuysy/projecthub). The first time you open it, DevPanel copies an existing ProjectHub/settings.json to DevPanel/projects.json in local application data if the destination does not exist. The original file is preserved. Removing an entry keeps the repository.
 
-On Windows, choose **Projects → Import WSL**. Replace the default `/root/workspace` with an absolute Ubuntu folder such as `/home/alex/code` or `/mnt/d/Code`. You can also paste an Ubuntu share path from File Explorer. Press Enter or select **Import** to start Ubuntu and scan the selected folder and up to four levels below it. Only import trusted Git projects. The last successfully scanned path is remembered on this device. Existing projects are kept and duplicate paths are skipped. Canceling or a failed scan leaves the list and saved path unchanged. Refreshing a stopped distribution does not start it.
+DevPanel 0.3.3 lists saved projects first. Branches and counts appear as Git finishes each check. The selected project shows its total change count, the first 100 entries and up to seven recent commits. Counts use Git’s normal grouping of untracked directories. Very long status lines show an ellipsis after 16 KiB. Choose **Stop reading** to cancel pending Git checks, then **Refresh** to retry. Switching pages or hiding the window cancels pending checks. Returning to the page resumes incomplete reads.
+
+On Windows, start Ubuntu first and open **Projects → Import WSL**. Enter an absolute Linux directory or paste an Ubuntu share path from File Explorer. Press Enter or choose **Import** to scan this folder and up to four levels below it. Only import trusted repositories. Existing projects are kept and duplicates are skipped. Select **Use as the default import folder** to remember the path after a successful scan. It is selected initially when there is no saved path. Leave it unchecked for a single import. Import and refresh skip stopped Ubuntu instances.
 
 ![Choose the Ubuntu folder for Git projects](docs/screenshots/en/import-wsl.png)
 
@@ -36,6 +38,14 @@ Use Ctrl (Command on macOS) with Shift+P for Projects, Shift+E for Environments,
 
 
 Enable 30-second refresh for the visible host. Filtering, errors and dialogs suspend polling. Changing hosts turns it off. Confirm a single start or stop for local Docker sockets or recognized Windows and systemd database and web services, including running WSL targets. SSH remains read-only. No elevation. On a recognized PostgreSQL listener on 5432, run pg_isready against loopback to test readiness. No SQL is run. A listening port alone is inconclusive.
+
+## Settings
+
+![Language, import defaults and updates](docs/screenshots/en/settings.png)
+
+On Windows and Linux, choose **Settings…** at the bottom of the sidebar or press Ctrl+Comma. On macOS, use **DevPanel → Settings…** or Command+Comma. Select System default, Simplified Chinese or English. Windows also offers a default Ubuntu import folder. Editing the default never scans a folder or starts Ubuntu. Press Enter or leave the field to apply it. Clear the field for a blank default.
+
+Existing language and folder choices carry over from 0.3.2. If saving fails, check local storage permissions and free space, then retry. Esc returns to your task. Closing DevPanel stops inspection. It has no login item or background service.
 
 ## Getting started
 
@@ -55,6 +65,8 @@ Install Rust stable and the [Tauri prerequisites](https://v2.tauri.app/start/pre
 ~~~sh
 cargo test --locked --no-default-features
 node --check ui/app.js
+node --check ui/projects.js
+node --check ui/settings.js
 node tests/messages.cjs
 cargo build --locked --release
 ~~~
@@ -63,7 +75,7 @@ Run the native DevPanel executable in target/release. For the Windows GNU target
 
 ## Updates and recovery
 
-Open **Version & updates** in the sidebar to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
+Open **Settings… → Version & updates** to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
 
 The previous executable is kept under Versions. Select Restore previous in the version dialog. If startup fails, exit all instances, save the current executable separately and copy the desired version back under its original filename. Rollback covers the main binary only. User files and settings are separate. No rollback exists on a fresh install.
 

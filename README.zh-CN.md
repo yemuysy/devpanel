@@ -28,7 +28,9 @@ DevPanel 是一款中英文开发工作台。通过侧栏在“项目”和“�
 
 “项目”已接替 [ProjectHub](https://github.com/yemuysy/projecthub)。首次打开时，若本地应用数据目录中尚无 DevPanel/projects.json，DevPanel 会从 ProjectHub/settings.json 复制已有列表。原配置保留。从列表移除项目会保留实际仓库。
 
-在 Windows 打开“项目 → 导入 WSL”。将默认的 `/root/workspace` 改成 Ubuntu 绝对路径，例如 `/home/alex/code` 或 `/mnt/d/Code`，也可以粘贴资源管理器中的 Ubuntu 共享路径。按回车或点击“导入”后启动 Ubuntu，扫描所选目录本身及下方四层。请只导入可信的 Git 项目。程序会在本机记住上次扫描成功的路径，保留已有项目并跳过重复路径。取消或扫描失败不会更改清单和已保存的路径。刷新不会启动已停止的发行版。
+DevPanel 0.3.3 会先列出已保存的项目，再逐项显示分支和改动数。当前项目显示改动总数、前 100 条记录和最近 7 次提交。总数采用 Git 的默认统计方式，未跟踪目录可能合并为一条。单条状态超过 16 KiB 的部分用省略号代替。点击“停止读取”取消待完成的 Git 检查，之后可点“刷新”重试。切页或隐藏窗口会取消正在读取的状态，返回后继续未完成的读取。
+
+Windows 用户请先启动 Ubuntu，再打开“项目 → 导入 WSL”。填写 Linux 绝对路径，或粘贴资源管理器中的 Ubuntu 共享路径。按回车或点击“导入”后扫描所选目录本身及下方四层。请只导入可信的 Git 项目。软件保留已有项目并跳过重复路径。勾选“设为默认导入目录”可在扫描成功后记住路径。没有已保存的路径时默认勾选，单次导入可取消勾选。导入和刷新都会跳过已停止的 Ubuntu。
 
 ![选择 Ubuntu 项目目录](docs/screenshots/zh-CN/import-wsl.png)
 
@@ -36,6 +38,14 @@ Ctrl + Shift + P 切换到项目，Ctrl + Shift + E 切换到环境，Ctrl + F �
 
 
 可选每 30 秒刷新可见主机，筛选、错误或打开对话框时暂停，切换主机时关闭。支持逐项确认启停本地 Docker 套接字上的容器、部分 Windows 和 systemd 数据库及 Web 服务，包含已运行的 WSL。SSH 仍为只读，不提权。识别到 5432 端口的 PostgreSQL 进程时，可调用 pg_isready 检查所选主机的回环地址是否接受连接，不执行 SQL。端口监听本身不能证明就绪。
+
+## 设置
+
+![语言、默认导入目录和更新](docs/screenshots/zh-CN/settings.png)
+
+Windows 和 Linux 可从侧栏底部的“设置…”或 Ctrl + 逗号进入。macOS 使用应用菜单“DevPanel → 设置…”或 ⌘ + 逗号。语言可选择跟随系统、简体中文和 English。Windows 还可以设置默认 Ubuntu 导入目录，修改时不会扫描目录或启动 Ubuntu。按回车或离开输入框即可保存，清空后导入时不再预填。
+
+升级会保留 0.3.2 的语言和目录选择。保存失败时，检查本地存储权限与剩余空间，然后重试。按 Esc 返回原任务。关窗后停止检查，不注册登录启动或后台服务。
 
 ## 开始使用
 
@@ -55,6 +65,8 @@ Ctrl + Shift + P 切换到项目，Ctrl + Shift + E 切换到环境，Ctrl + F �
 ~~~sh
 cargo test --locked --no-default-features
 node --check ui/app.js
+node --check ui/projects.js
+node --check ui/settings.js
 node tests/messages.cjs
 cargo build --locked --release
 ~~~
@@ -63,7 +75,7 @@ cargo build --locked --release
 
 ## 版本、下载与恢复
 
-点击侧栏的“版本与更新”，按需访问 GitHub 稳定版。Windows x64 便携版可以启动版本管理窗口。确认路径，完成任务并退出应用，输入 YES 后才更换主程序。下载包使用 GitHub 发布附件提供的 SHA-256 核验。摘要检查不等于代码签名。若第三方依赖变化，请单独解压完整包。
+打开“设置… → 版本与更新”，按需访问 GitHub 稳定版。Windows x64 便携版可以启动版本管理窗口。确认路径，完成任务并退出应用，输入 YES 后才更换主程序。下载包使用 GitHub 发布附件提供的 SHA-256 核验。摘要检查不等于代码签名。若第三方依赖变化，请单独解压完整包。
 
 上次的可执行文件会保留在 Versions 目录。可在版本窗口选择回退。如果程序无法启动，先退出所有实例，把当前主程序另存，再将 Versions 下所需的文件复制回应用目录并恢复原文件名。此回退仅覆盖主程序，不迁移或恢复用户数据。首次安装没有旧版本。
 

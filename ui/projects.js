@@ -2,7 +2,58 @@
 const projectPane = (() => {
   const $ = (id) => document.getElementById('project-' + id);
   const t = (k) => projectMessages[k]?.[zh() ? 0 : 1] ?? k;
-  const rpc = (op, data = {}) => invoke('project_action', { op, data });
+  const rpc = (op, data = {}) => ['detail','summary','cloud','wsl'].includes(op)
+    ? read(op, 'project_action', {op, data}) : invoke('project_action', {op, data});
+  let cycle = 0, reading = false, paused = false;
+  const visible = () => showingProjects && !document.hidden;
+  const reference = row => ({id:row.id, path:row.path, wsl:row.wsl});
+  function stop(manual = false) {
+    ++cycle;
+    cancelRead('detail');
+    cancelRead('summary');
+    cancelRead('cloud');
+    reading = false;
+    if (manual) {
+      paused = true;
+      notify('cancelled');
+      render();
+    }
+  }
+  function startReading() {
+    if (!visible() || reading || paused || !active() || busy) return;
+    const pending = row => !row.error && row.count == null;
+    const current = active();
+    if ((current.error || current.changes) && !rows.some(pending)) return;
+    const request = ++cycle;
+    reading = true;
+    toolbar();
+    async function inspect(row, op) {
+      try {
+        const data = await rpc(op, reference(row));
+        if (request !== cycle || !visible()) return;
+        Object.assign(row, data);
+      } catch (e) {
+        if (request !== cycle || !visible()) return;
+        row.error = Object.hasOwn(projectMessages, e) ? e : 'failed';
+      }
+      if (row === current) render();
+      else {
+        const item = $('item' + row.id);
+        if (item) item.querySelector('small').textContent = subtitle(row);
+        if ($('search').value) nav();
+      }
+    }
+    async function summaries() {
+      for (const row of rows) {
+        if (request !== cycle || !visible()) break;
+        if (row !== current && pending(row)) await inspect(row, 'summary');
+      }
+    }
+    const detail = current.changes || current.error ? null : inspect(current, 'detail');
+    Promise.all([detail, summaries()]).finally(() => {
+      if (request === cycle) {reading = false;toolbar();}
+    });
+  }
   let started = false;
   let rows = [],
     selected = 0,
@@ -43,6 +94,7 @@ const projectPane = (() => {
   }
   async function task(fn) {
     if (busy) return;
+    stop();
     busy = true;
     notify('working');
     $('view').inert = true;
@@ -58,11 +110,13 @@ const projectPane = (() => {
       $('view').inert = false;
       $('nav').inert = false;
       render();
+      startReading();
     }
   }
   function update(list) {
     if (!list) return;
     rows = list;
+    paused = false;
     selected = Math.min(selected, Math.max(0, rows.length - 1));
   }
   async function refresh() {
@@ -78,17 +132,27 @@ const projectPane = (() => {
     });
   }
   function change(i) {
+    if (i !== selected && active()) {
+      // Cache only the active detail. Keep branch and count for search.
+      const {id, path, wsl, name, count, branch, error} = active();
+      rows[selected] = {id, path, wsl, name, count, branch, error};
+    }
+    stop();
+    paused = false;
     selected = i;
     details = null;
     notify('');
     render();
     $('view').scrollTop = 0;
+    startReading();
     $('nav')
       .children.namedItem('project-item' + i)
       ?.focus();
   }
   function nav() {
     const n = $('nav');
+    const scroll = n.scrollTop;
+    const focus = n.contains(document.activeElement) ? document.activeElement.id : '';
     n.replaceChildren();
     rows.forEach((r, i) => {
       if (
@@ -114,10 +178,14 @@ const projectPane = (() => {
       n.append(b);
     });
     if (!n.children.length) n.append(make('p', t(rows.length ? 'nothing' : 'none'), 'meta'));
+    n.scrollTop = scroll;
+    if(focus) document.getElementById(focus)?.focus({preventScroll:true});
   }
   function toolbar() {
     const bar = $('bar');
-    bar.replaceChildren(btn('list', reload), ...tools(), btn('add', add, 'primary'));
+    const focus = bar.contains(document.activeElement) && document.activeElement.dataset.key;
+    bar.replaceChildren(reading ? btn('stop', () => stop(true)) : btn('list', reload), ...tools(), btn('add', add, 'primary'));
+    if (focus) (bar.querySelector('[data-key="'+focus+'"]') || bar.firstChild)?.focus({preventScroll:true});
     for (const el of bar.children) el.disabled = busy;
   }
   async function add() {
@@ -159,6 +227,7 @@ const projectPane = (() => {
     toolbar();
     const r = active(),
       v = $('view');
+    const scroll = v.scrollTop;
     v.replaceChildren(
       make('h2', r ? r.name : t('subtitle'), 'projectName'),
       make('p', r ? r.path : t('empty'), 'dim'),
@@ -179,12 +248,13 @@ const projectPane = (() => {
           'danger',
         ),
       );
+    v.scrollTop = scroll;
   }
   $('search').oninput = nav;
   const subtitle = (r) =>
     r.error
       ? t(r.error)
-      : (r.wsl ? 'WSL' : 'Git') +
+      : r.count == null ? t('pending') : (r.wsl ? 'WSL' : 'Git') +
         '  ·  ' +
         r.branch.split('...')[0] +
         '  ·  ' +
@@ -195,10 +265,15 @@ const projectPane = (() => {
     const modal = $('modal');
     const field = make('input');
     field.id = 'project-wslRoot';
-    field.placeholder = '/home/alex/code';
+    field.placeholder = t('wslHint');
     field.spellcheck = false;
     field.autocomplete = 'off';
-    field.value = localStorage.getItem('project.wslRoot') || '/root/workspace';
+    field.value = readPreference('project.wslRoot');
+    const remember = make('input');
+    remember.type = 'checkbox';
+    remember.checked = !field.value;
+    const rememberLabel = make('label', '', 'remember');
+    rememberLabel.append(remember, t('rememberRoot'));
     const label = make('label', t('wslFolder'));
     label.htmlFor = field.id;
     const hint = make('p', t('wslHint'), 'wslHint');
@@ -221,21 +296,23 @@ const projectPane = (() => {
       }
     };
     $('question').textContent = t('wsl');
-    $('form').replaceChildren(make('p', t('wslAsk')), label, field, hint, status);
+    $('form').replaceChildren(make('p', t('wslAsk')), label, field, hint, rememberLabel, status);
     $('choices').replaceChildren(cancel, submit);
     modal.oncancel = (event) => { if (busy) event.preventDefault(); };
+    modal.addEventListener('close', () => { if (!busy) {toolbar();startReading();} }, {once:true});
+    submit.disabled = !field.value.trim();
     modal.showModal();
     field.focus();
     field.select();
 
     async function scan() {
       if (busy || !field.value.trim()) return;
-      busy = field.readOnly = cancel.disabled = submit.disabled = true;
+      stop();
+      busy = field.readOnly = remember.disabled = cancel.disabled = submit.disabled = true;
       status.className = '';
       status.textContent = t('wslScanning');
       try {
         const result = await rpc('wsl', {root: field.value});
-        try { localStorage.setItem('project.wslRoot', result.root); } catch {}
         update(result.rows);
         details = null;
         if (result.added) {
@@ -243,16 +320,21 @@ const projectPane = (() => {
           selected = rows.length - result.added;
         }
         notify(result.added ? 'wslAdded' : result.matched ? 'wslKnown' : 'wslEmpty', false, result.added);
+        if (remember.checked) {
+          try {localStorage.setItem('project.wslRoot', result.root);}
+          catch {notify('rootFailed', true);}
+        }
         modal.close();
       } catch (e) {
         status.className = 'error';
         status.textContent = t(Object.hasOwn(projectMessages, e) ? e : 'failed');
         field.setAttribute('aria-invalid', 'true');
       } finally {
-        busy = field.readOnly = cancel.disabled = submit.disabled = false;
+        busy = field.readOnly = remember.disabled = cancel.disabled = submit.disabled = false;
         if (modal.open) field.focus();
         else {
           render();
+          startReading();
           $('bar').querySelector('[data-key="wsl"]')?.focus();
         }
       }
@@ -262,6 +344,10 @@ const projectPane = (() => {
     if (!r) return;
     if (r.error) {
       $('view').append(make('p', t(r.error), 'meta danger'));
+      return;
+    }
+    if (!r.changes) {
+      $('view').append(make('p', t(paused ? 'pending' : 'reading')));
       return;
     }
     actions(
@@ -295,17 +381,23 @@ const projectPane = (() => {
       t('changes') + '  ·  ' + r.count,
       ...(r.count ? r.changes.map((x) => row(x)) : [row(t('clean'))]),
     );
+    if (r.count > r.changes.length) {
+      $('view').append(make('p', t('preview').replace('{count}', r.changes.length)));
+    }
     section('log', ...(r.log.length ? r.log : [t('none')]).map((x) => row(x)));
   }
 
   return {
     show() {
       render();
+      if (!visible()) return;
       if (!started) {
         started = true;
         reload();
-      }
+      } else startReading();
     },
+    hide() {stop();},
+    translate: render,
     reload,
     search() { $('search').focus(); $('search').select(); },
   };

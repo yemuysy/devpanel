@@ -514,16 +514,18 @@ dependencies = [
 
 [[package]]
 name = "devpanel"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "dirs",
  "dunce",
+ "libc",
  "rfd",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

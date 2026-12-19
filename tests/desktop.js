@@ -1,21 +1,35 @@
 // Synthetic inventory. No network or service changes.
 let projectCalls = 0;
+let delayed = true;
+const cancelled = [], pending = [];
 const projectsFixture = [
   {id:0,name:'atlas',path:'D:/Code/atlas',wsl:false,branch:'main',stack:'Rust · Tauri',count:0,changes:[],log:['a84b82b  Add project switcher']},
-  {id:1,name:'northwind',path:'/root/workspace/northwind',wsl:true,branch:'feature/search',stack:'Rust',count:2,changes:[' M src/search.rs','?? tests/query.rs'],log:['4d9f6c0  Index project files','014cf82  Add search tests'],slug:'sample/northwind'},
+  {id:1,name:'northwind',path:'/home/atlas/code/northwind',wsl:true,branch:'feature/search',stack:'Rust',count:2,changes:[' M src/search.rs','?? tests/query.rs'],log:['4d9f6c0  Index project files','014cf82  Add search tests'],slug:'sample/northwind'},
 ];
+const entries=()=>projectsFixture.map(({id,path,wsl,name})=>({id,path,wsl,name}));
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
+if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.3'};}
+if(cmd==='cancel_read'){cancelled.push(args.name);return;}
 if(cmd==='project_action'){
+  if(args.op==='summary'||args.op==='detail'){
+    const {log,changes,...row}=projectsFixture[args.data.id];
+    if(delayed) {
+      await new Promise(resolve=>pending.push(resolve));
+      row.branch='stale';
+    }
+    return args.op==='summary'?row:{...row,log,changes};
+  }
+  if(args.op==='validateRoot'){if(args.data.root==='bad')throw 'wslInvalid';return args.data.root;}
   projectCalls++;
   if(args.op==='wsl'){
     const root=args.data.root;
     if(root==='bad')throw 'wslInvalid';
     if(root==='/missing')throw 'wslScan';
-    return {rows:projectsFixture,root,added:0,matched:root==='/empty'?0:1};
+    return {rows:entries(),root,added:0,matched:root==='/empty'?0:1};
   }
   if(args.op==='cloud')return {status:'success',version:'v1.2.0'};
   if(args.op!=='list')throw Error('Unexpected project action');
-  return projectsFixture;
+  return entries();
 }
 if(cmd==='distributions')return [{name:'Ubuntu',running:true},{name:'Debian',running:false}];
 if(args?.kind==='ssh')throw 'timeout';
@@ -37,10 +51,28 @@ check(document.querySelectorAll('#rows tr').length===8,'row count');
 check(document.querySelector('.toolbar').scrollWidth<=document.querySelector('.toolbar').clientWidth,'toolbar width');
 columns.firstChild.firstChild.click(); check(rows.firstChild.firstChild.innerText==='9443','sort'); collapse.click(); check(sidebar.hidden,'sidebar'); collapse.click(); document.querySelectorAll('#tabs button')[1].click();
 $('filter').value='devtest';$('filter').dispatchEvent(new Event('input'));
+$('settingsEntry').click();
+check($('settings').open && document.activeElement===$('lang'),'Settings focus');
+const stored=Storage.prototype.setItem;
+Storage.prototype.setItem=()=>{throw new DOMException('Fixture','SecurityError')};
+$('lang').value='auto';$('lang').dispatchEvent(new Event('change'));
+Storage.prototype.setItem=stored;
+check($('lang').value===language && !$('retrySave').hidden && localStorage.getItem('lang')===language,'failed write keeps language');
+$('retrySave').click();
+check($('lang').value==='auto' && localStorage.getItem('lang')==='auto','retry save');
+if (!$('importDefault').hidden) {
+  $('root').value='bad';$('root').dispatchEvent(new Event('change'));await wait();
+  check($('root').getAttribute('aria-invalid')==='true','invalid default path');
+  $('root').value='';$('root').dispatchEvent(new Event('change'));await wait();
+}
+$('check').click();await wait();
+check($('releaseResult').className==='error','offline update');
+
 $('lang').value=language==='zh'?'en':'zh';$('lang').dispatchEvent(new Event('change'));
 check($('rows').children.length===1 && $('rows').innerText.includes('DevTest'),'filter');
 check(localStorage.getItem('lang')=== $('lang').value,'save lang');
 $('lang').value=language;$('lang').dispatchEvent(new Event('change'));
+$('settingsClose').click();await wait();
 document.querySelectorAll('.host')[2].click();await wait();
 check($('empty').innerText.includes(t('stoppedHint')),'stop guard');
 $('add').click();$('target').value='bad host';$('save').requestSubmit();
@@ -62,22 +94,32 @@ $('opCancel').click()
 if(!location.hash.includes('docker')){document.querySelectorAll('.host')[0].click();await wait()}
 check(projectCalls===0, 'project loading must be lazy');
 $('projectTab').click();await wait();
-check(projectCalls===1&&$('project-nav').children.length===2,'project list');
-$('project-item1').click();
+check(projectCalls===1&&$('project-nav').children.length===2,'project list before details');
+const action=(k)=>document.querySelector('[data-key='+k+']');
+action('stop').click();
+check(cancelled.includes('detail')&&cancelled.includes('summary'),'stop active probes');
+cancelled.length=0;
+action('list').click();await wait();
+$('envTab').click();
+check(cancelled.includes('detail')&&cancelled.includes('summary'),'leave projects');
+delayed=false;
+$('projectTab').click();await wait();
+pending.splice(0).forEach(resolve=>resolve());await wait();
+check($('project-view').innerText.includes('main')&&!$('project-nav').innerText.includes('stale'),'ignore stale project reads');
+$('project-item1').click();await wait();
 $('project-search').value='north';
 $('project-search').dispatchEvent(new Event('input'));
-const action=(k)=>document.querySelector('[data-key='+k+']');
 action('cloud').click();await wait();
 check($('project-view').innerText.includes('v1.2.0'),'cloud');
 action('forget').click();
 check($('project-modal').open && document.activeElement===action('cancel'),'safe focus');
 action('cancel').click();await wait();
-check(projectCalls===2 && !$('project-modal').open,'cancel forget');
+check(projectCalls===3 && !$('project-modal').open,'cancel forget');
 action('ubuntuTarget').click();await wait();
 check(!$('environment').hidden&&$('name').innerText==='Ubuntu','linked host');
 $('projectTab').click();await wait();
 check($('project-search').value==='north'&&$('project-item1').getAttribute('aria-current')==='true','return state');
-check($('project-view').innerText.includes('feature/search')&&projectCalls===2,'cached project');
+check($('project-view').innerText.includes('feature/search')&&projectCalls===3,'cached project');
 check($('project-view').scrollWidth<=$('project-view').clientWidth&&document.body.scrollWidth<=innerWidth,'project width');
 check(localStorage.getItem('workspace')==='projects','workspace selection');
 $('project-search').value='';$('project-search').dispatchEvent(new Event('input'));
@@ -86,14 +128,14 @@ if(action('wsl')){
   const storage='project.wslRoot';
   localStorage.removeItem(storage);
   action('wsl').click();
-  check(document.activeElement===field() && field().value==='/root/workspace','WSL default');
+  check(document.activeElement===field() && field().value==='','WSL default');
   field().value='/cancel';action('cancel').click();
-  check(!localStorage.getItem(storage)&&projectCalls===2,'cancel import');
+  check(!localStorage.getItem(storage)&&projectCalls===3,'cancel import');
   action('wsl').click();
   const dialog=$('project-modal');
   check(dialog.scrollWidth<=dialog.clientWidth && dialog.getBoundingClientRect().bottom<innerHeight,'modal layout');
   for(const invalid of ['bad','/missing']){
-    field().value=invalid;action('wslImport').click();await wait();
+    field().value=invalid;field().dispatchEvent(new Event('input'));action('wslImport').click();await wait();
     check(dialog.open && field().value===invalid && $('project-wslStatus').innerText && !localStorage.getItem(storage),'invalid path');
   }
   field().value='/empty';
@@ -101,13 +143,16 @@ if(action('wsl')){
   check(!dialog.open && localStorage.getItem(storage)==='/empty' && $('project-notice').innerText===projectMessages.wslEmpty[language==='zh'?0:1],'empty');
   action('wsl').click();
   const custom='/home/开发 目录/team repos';
-  field().value=custom;action('wslImport').click();await wait();
+  field().value='/one-off';action('wslImport').click();await wait();
+  check(!dialog.open && localStorage.getItem(storage)==='/empty','single import');
+  action('wsl').click();
+  field().value=custom;document.querySelector('#project-modal input[type=checkbox]').checked=true;action('wslImport').click();await wait();
   check(!dialog.open && $('project-notice').innerText===projectMessages.wslKnown[language==='zh'?0:1],'deduplicate');
   action('wsl').click();
   check(field().value===custom,'remember path');
   if(!location.hash.includes('import')){
     action('cancel').click();
-    $('project-item1').click();
+    $('project-item1').click();await wait();
     action('cloud').click();await wait();
   }
 }
@@ -116,8 +161,8 @@ if(!location.hash.includes('projects')){
  if(location.hash.includes('docker')) document.querySelectorAll('#tabs button')[2].click();
  else {document.querySelectorAll('.host')[0].click();await wait()}
 }
-check($('versionButton').getBoundingClientRect().bottom<=innerHeight,'footer');
-check($('lang').getBoundingClientRect().top>0,'language control');
+check($('settingsEntry').getBoundingClientRect().bottom<=innerHeight,'footer');
+if(location.hash.includes('settings')) $('settingsEntry').click();
 document.body.dataset.qa='pass';
 }catch(e){document.body.dataset.qa=String(e)}
 });

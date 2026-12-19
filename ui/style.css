@@ -34,11 +34,9 @@ nav p{padding:6px 10px;font-size:12px;color:var(--muted)}
 .host i,#add{color:var(--accent)}
 .dot{margin-left:auto;flex:none;color:var(--muted);font-size:12px}
 .dot.on{color:var(--ok)}.dot.bad{color:var(--warn)}
-footer{margin-top:auto;padding:16px 9px 0}
-footer label{display:flex;gap:8px;font-size:13px;align-items:center;margin-bottom:9px}
+footer{margin-top:auto;padding-top:12px}
 select{border:1px solid var(--line);background:var(--body);border-radius:7px;width:100%;font-size:13px;padding:6px}
-.version,.bottom,#status,.crumb{font-size:12px;color:var(--muted)}
-.version{margin-top:14px;display:flex;justify-content:space-between}
+.bottom,#status,.crumb{font-size:12px;color:var(--muted)}
 main{flex:1;min-width:0;display:flex;flex-direction:column;padding:20px 24px 0}
 header,.actions,.toolbar,.bottom,#status,.crumb{display:flex;align-items:center}
 header,.toolbar,.bottom{justify-content:space-between}header{gap:12px}.actions{gap:8px;justify-content:flex-end}
@@ -90,12 +88,6 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 }
 @media(forced-colors:active){.selected,.active{outline:2px solid Highlight;outline-offset:-2px}}
 
-#versionButton{display:block;margin:6px auto 0;padding:4px 7px;min-height:23px;border:none;font:inherit;font-size:12px;color:var(--accent,#1564c8);border-radius:6px;background:transparent;cursor:pointer}
-#releaseWindow{color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:15px;padding:23px;width:min(470px,85vw);max-height:85vh;overflow:auto}
-#releaseWindow p,#releaseWindow code{font-size:13px;line-height:1.55;display:block;white-space:pre-line;max-height:155px;overflow:auto;overflow-wrap:anywhere;margin:12px 0;color:inherit;user-select:text}
-#releaseWindow button{color:ButtonText;background:ButtonFace;padding:6px 11px;margin:4px 7px 4px 0;font-size:13px;border-radius:9px;cursor:pointer;border:1px solid GrayText}
-#releaseWindow::backdrop{background:#080a1f55}
-
 #opt{display:flex;align-items:center;gap:6px;font-size:13px;padding:8px;cursor:pointer}
 #opt input{width:16px;height:16px;accent-color:var(--accent);padding:0;margin:0}
 .op{float:right;border-radius:6px;padding:2px 6px;margin-left:4px;background:var(--hover);color:var(--accent);font-size:12px}
@@ -114,6 +106,7 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #project-listTitle,#project-view h2{font-size:13px;color:var(--muted);font-weight:600;line-height:1.35;margin:18px 2px 8px}
 #project-listTitle{margin-left:8px}
 #project-nav{min-height:0}
+.projectItem:focus-visible{outline-offset:-2px}
 .projectItem{display:flex;width:100%;text-align:left;justify-content:flex-start;gap:10px;padding:10px 8px;border-radius:8px;margin:2px 0}
 .projectItem svg{flex:none;color:var(--accent);width:20px;height:20px}
 .projectItem span{min-width:0}
@@ -146,3 +139,49 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #project-wslStatus.error{color:var(--warn)}
 #project-modal h2{font-size:19px}
 @media(max-width:950px){#projectPanel{padding:16px 14px 0}#project-bar button{padding:6px 10px}}
+
+#settingsEntry{width:100%;justify-content:flex-start;font-size:14px;gap:10px;padding:9px 10px;border-radius:8px}
+#settingsEntry i{color:var(--muted)}
+#settingsEntry:hover{background:var(--hover)}
+#settings{width:min(480px,94vw);max-height:92vh;overflow:auto;scrollbar-width:thin}
+#settings h2{font-size:20px;margin:0 0 20px}
+#settings .choice{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#settings label,#settings h3{font-size:14px;font-weight:600;margin:0}
+#settings select{width:auto;max-width:63%;min-width:142px}
+#settings section{margin:17px 0;padding-top:17px;border-top:1px solid var(--line)}
+#importDefault input{margin:10px 0 5px;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+#updates code{display:block;font-size:12px;line-height:1.6;overflow-wrap:anywhere;user-select:text}
+#updates .choice{margin-bottom:8px}
+#updates span{font-size:13px;color:var(--muted)}
+#updates .actions{margin-top:12px;justify-content:flex-start;flex-wrap:wrap}
+#releaseResult:not(:empty),#saveStatus:not(:empty){white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0;font-size:13px}
+#saveStatus.error,#releaseResult.error{color:var(--warn)}
+#settingsClose{min-width:82px}
+body.nativeSettings{min-width:0;min-height:0}
+.nativeSettings>#settings{width:100%;max-width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none}
+.nativeSettings>aside,.nativeSettings>main,.nativeSettings #settingsTitle{display:none}
+#project-modal .remember{display:flex;align-items:center;gap:8px}
+#project-modal .remember input{width:16px;height:16px;margin:0;padding:0}
+@media(max-width:820px){
+ body{min-width:520px;min-height:375px}
+ aside{width:172px;padding:12px 8px}
+ .toolbar,header,.actions,.bottom{flex-wrap:wrap}
+ .toolbar{margin-bottom:7px;gap:6px}
+ .toolbar .search{max-width:100%}
+ #tabs{flex-wrap:wrap}
+ #tabs button{padding-inline:7px}
+ #scroll table{min-width:470px}
+ #hosts{min-height:55px}
+}
+@media(forced-colors:active){.projectItem[aria-current=true],.workspace [aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
+
+@media(max-height:560px){
+ #settings{padding:14px 20px;max-height:96vh}
+ #settings h2{font-size:18px;margin-bottom:10px}
+ #settings section{padding-top:10px;margin:10px 0}
+ #settings #defaultHint,#settings #releaseResult,#settings #saveStatus{line-height:1.4}
+ #settings #saveStatus:not(:empty),#settings #releaseResult:not(:empty){margin:6px 0}
+ #settings #updates .actions{margin-top:6px}
+ #settings #updates .choice{margin-bottom:4px}
+ .nativeSettings>#settings{max-height:100%}
+}

@@ -1,12 +1,8 @@
+pub mod probe;
 pub mod projects;
+use probe::Probe;
 use serde::Serialize;
-use std::{
-    collections::BTreeMap,
-    io::{Read, Write},
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+use std::{collections::BTreeMap, io::Read, process::Command};
 type Result<T> = std::result::Result<T, &'static str>;
 const UNIX: &str = include_str!("probe.sh");
 const LIMIT: u64 = 4 * 1024 * 1024;
@@ -86,54 +82,8 @@ fn collect(mut stream: impl Read) -> Vec<u8> {
     buf
 }
 
-fn run(mut cmd: Command, input: &str, seconds: u64) -> Result<Vec<u8>> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000);
-    }
-    let mut child = cmd
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdin(Stdio::piped())
-        .spawn()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => "missing",
-            std::io::ErrorKind::PermissionDenied => "denied",
-            _ => "unavailable",
-        })?;
-    let stdout = child.stdout.take().unwrap();
-    let stderr = child.stderr.take().unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let payload = input.to_owned();
-    thread::spawn(move || {
-        let _ = stdin.write_all(payload.as_bytes());
-    });
-    let out = thread::spawn(move || collect(stdout));
-    let err = thread::spawn(move || collect(stderr));
-    let deadline = Instant::now() + Duration::from_secs(seconds);
-    loop {
-        let status = child.try_wait().map_err(|_| "unavailable")?;
-        if let Some(status) = status {
-            if out.is_finished() && err.is_finished() {
-                let data = out.join().map_err(|_| "incomplete")?;
-                let errors = err.join().map_err(|_| "incomplete")?;
-                if data.len() as u64 > LIMIT {
-                    return Err("oversize");
-                }
-                if !status.success() {
-                    return Err(error_kind(&String::from_utf8_lossy(&errors)));
-                }
-                return Ok(data);
-            }
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("timeout");
-        }
-        thread::sleep(Duration::from_millis(30));
-    }
+fn run(cmd: Command, input: &str, seconds: u64) -> Result<Vec<u8>> {
+    Probe::default().output(cmd, input, seconds)
 }
 fn valid_host(s: &str) -> bool {
     let parts: Vec<_> = s.split('@').collect();
@@ -156,13 +106,13 @@ fn system(path: &str) -> Command {
 }
 
 #[cfg(windows)]
-fn wsl_names(running: bool) -> Result<Vec<String>> {
+fn wsl_names(probe: &Probe, running: bool) -> Result<Vec<String>> {
     let mut cmd = system("wsl.exe");
     cmd.args(["--list", "--quiet"]);
     if running {
         cmd.arg("--running");
     }
-    let data = run(cmd, "", 6)?;
+    let data = probe.output(cmd, "", 6)?;
     let text = if data.contains(&0) {
         String::from_utf16_lossy(
             &data
@@ -188,10 +138,13 @@ fn wsl_names(running: bool) -> Result<Vec<String>> {
 }
 
 pub fn distros() -> Result<Vec<Distro>> {
+    distributions(&Probe::default())
+}
+pub fn distributions(_probe: &Probe) -> Result<Vec<Distro>> {
     #[cfg(windows)]
     {
-        let names = wsl_names(false)?;
-        let active = wsl_names(true)?;
+        let names = wsl_names(_probe, false)?;
+        let active = wsl_names(_probe, true)?;
         Ok(names
             .into_iter()
             .map(|name| Distro {
@@ -209,7 +162,10 @@ pub fn distros() -> Result<Vec<Distro>> {
 pub fn open_terminal(name: &str) -> Result<()> {
     #[cfg(windows)]
     {
-        if !wsl_names(false)?.iter().any(|n| n == name) {
+        if !wsl_names(&Probe::default(), false)?
+            .iter()
+            .any(|n| n == name)
+        {
             return Err("missing");
         }
         use std::os::windows::process::CommandExt;
@@ -226,6 +182,9 @@ pub fn open_terminal(name: &str) -> Result<()> {
 }
 
 pub fn inspect(kind: &str, name: &str) -> Result<Snapshot> {
+    inventory(&Probe::default(), kind, name)
+}
+pub fn inventory(probe: &Probe, kind: &str, name: &str) -> Result<Snapshot> {
     let bytes = match kind {
         "local" => {
             #[cfg(windows)]
@@ -238,21 +197,21 @@ pub fn inspect(kind: &str, name: &str) -> Result<Snapshot> {
                     "-Command",
                     include_str!("probe.ps1"),
                 ]);
-                run(cmd, "", 15)?
+                probe.output(cmd, "", 15)?
             }
             #[cfg(not(windows))]
             {
-                run(Command::new("/bin/sh"), UNIX, 12)?
+                probe.output(Command::new("/bin/sh"), UNIX, 12)?
             }
         }
         #[cfg(windows)]
         "wsl" => {
-            if !wsl_names(true)?.iter().any(|n| n == name) {
+            if !wsl_names(probe, true)?.iter().any(|n| n == name) {
                 return Err("stopped");
             }
             let mut cmd = system("wsl.exe");
             cmd.args(["-d", name, "--exec", "/bin/sh", "-s"]);
-            run(cmd, UNIX, 12)?
+            probe.output(cmd, UNIX, 12)?
         }
         "ssh" if valid_host(name) => {
             #[cfg(windows)]
@@ -276,7 +235,7 @@ pub fn inspect(kind: &str, name: &str) -> Result<Snapshot> {
                 "sh",
                 "-s",
             ]);
-            run(cmd, UNIX, 15)?
+            probe.output(cmd, UNIX, 15)?
         }
         _ => return Err("invalid"),
     };
@@ -400,7 +359,11 @@ fn host_command(kind: &str, name: &str, program: &str, args: &[&str]) -> Result<
             c
         }
         #[cfg(windows)]
-        "wsl" if wsl_names(true)?.iter().any(|x| x == name) => {
+        "wsl"
+            if wsl_names(&Probe::default(), true)?
+                .iter()
+                .any(|x| x == name) =>
+        {
             let mut c = system("wsl.exe");
             c.args(["-d", name, "--exec", program]);
             c

@@ -4,6 +4,7 @@ const icons={
   sidebar:'M3 4h18v16H3zM10 4v16M6 8h1m-1 4h1',
   logo:'M4 6l5 6-5 6m8 0h8M17 6h1',terminal:'M4 6l6 6-6 6m9 0h7',
   device:'M3 4h18v13H3zM8 21h8m-4-4v4',plus:'M12 5v14M5 12h14',
+  settings:'M9 3h6l.5 3 2 1 3-.4 2 5-2.5 1.8v2l1.5 2.5-4 3.5-2.6-1.7-1.8.4L11 22l-5-2 .4-3-1.5-1.8-2.9-.8v-5l3-.8L6.5 7 6 4.7zM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
   refresh:'M20 11A8 8 0 1 0 18 18M20 5v6h-6',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
   ports:'M9 2h6v5H9zM5 17h5v5H5zM15 17h5v5h-5zM12 7v5M7 17v-5h10v5',
@@ -22,7 +23,29 @@ function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)
 const invoke=(cmd,args={})=>window.__TAURI__.core.invoke(cmd,args);
 const kinds=['ports','services','docker'];
 const headings={ports:['port','address','process','pid'],services:['service','state','note'],docker:['container','image','state','note']};
-let pref=localStorage.getItem('lang')||'auto';
+const settingsWindow=location.search==='?settings';
+const isMac=/Macintosh|Mac OS X/i.test(navigator.userAgent);
+const readPreference=key=>{try{return localStorage.getItem(key)||''}catch{return ''}};
+let pref=readPreference('lang')||'auto';
+let sequence=Date.now()*1000;
+const tickets=new Map();
+function cancelRead(name){
+  const ticket=tickets.get(name);
+  if(ticket===undefined)return;
+  tickets.delete(name);
+  invoke('cancel_read',{name,ticket}).catch(()=>{});
+}
+async function read(name,cmd,args={}){
+  cancelRead(name);
+  const ticket=++sequence;
+  tickets.set(name,ticket);
+  try{
+    const result=await invoke(cmd,{...args,ticket});
+    if(tickets.get(name)!==ticket)throw 'cancelled';
+    return result;
+  }finally{if(tickets.get(name)===ticket)tickets.delete(name)}
+}
+
 let saved=[];
 try{saved=JSON.parse(localStorage.getItem('remotes')||'[]').filter(valid)}catch{}
 const local={kind:'local',name:''};
@@ -33,7 +56,7 @@ const zh=()=>pref==='zh'||(pref==='auto'&&navigator.language.toLowerCase().start
 const t=key=>messages[key]?.[zh()?0:1]??key;
 function valid(s){return typeof s==='string'&&s.length<=255&&/^[a-z0-9][a-z0-9._-]*(@[a-z0-9][a-z0-9._-]*)?$/i.test(s)}
 function savePrefs(){
-  try{localStorage.setItem('lang',pref);localStorage.setItem('remotes',JSON.stringify(remote.map(h=>h.name)))}
+  try{localStorage.setItem('remotes',JSON.stringify(remote.map(h=>h.name)))}
   catch{alert(t('storeError'))}
 }
 function osName(){
@@ -111,16 +134,25 @@ function operation(h,items,code){
  try{await invoke('operate',{kind:h.kind,name:h.name,section,item:items[0],action})}
  catch(e){outcome=Object.hasOwn(messages,String(e))?String(e):'unavailable'}
  finally{h.busy=false}
- if(h===current){await refresh(h);if(h===current){$('feedback').textContent=target+' · '+t(outcome);$('feedback').hidden=false}}
+ if(h!==current)return
+ if(showingProjects||document.hidden)h.interrupted=true
+ else await refresh(h)
+ if(h===current){$('feedback').textContent=target+' · '+t(outcome);$('feedback').hidden=false}
  }
  $('operation').showModal();$('opCancel').focus()
  }
  return button
 }
-$('poll').onchange=render
-setInterval(()=>{
- if(!showingProjects&&$('poll').checked&&!document.hidden&&!current.busy&&!current.starting&&!current.err&&!document.querySelector('dialog[open]')&&!$('filter').value&&!document.activeElement?.matches('.op'))refresh()
-},30000)
+let pollTimer;
+function schedulePoll(){
+  clearTimeout(pollTimer);
+  if(settingsWindow||showingProjects||document.hidden||!$('poll').checked||current.err)return;
+  pollTimer=setTimeout(()=>{
+    if(!current.busy&&!current.starting&&!document.querySelector('dialog[open]')&&!$('filter').value&&!document.activeElement?.matches('.op'))refresh();
+    else schedulePoll();
+  },30000);
+}
+$('poll').onchange=()=>{render();schedulePoll()};
 
 function renderRows(){
   const h=current, d=h.data, key=$('filter').value.trim().toLowerCase();
@@ -172,7 +204,7 @@ async function updateWSL(){
   if(!isWin)return;
   const tick=++wslTick;
   try{
-    const rows=await invoke('distributions');
+    const rows=await read('distributions','distributions');
     if(tick!==wslTick)return;
     wslError=false;
     distros=rows.map(({name,running})=>{
@@ -183,30 +215,51 @@ async function updateWSL(){
       return h;
     });
     if(current.kind==='wsl'&&!distros.includes(current)){current.err='missing';current.data=null;current.running=false}
-  }catch{wslError=true;distros=[];if(current.kind==='wsl'){current.err='unavailable';current.running=false;current.data=null}}
+  }catch(e){if(tick!==wslTick||e==='cancelled')return;wslError=true;distros=[];if(current.kind==='wsl'){current.err='unavailable';current.running=false;current.data=null}}
   renderNav();
 }
+function stopEnvironment(){
+  clearTimeout(pollTimer);
+  ++wslTick;
+  cancelRead('inventory');
+  cancelRead('distributions');
+  if(current.reading){
+    current.reading=false;
+    current.busy=false;
+    current.interrupted=true;
+  }
+}
 async function refresh(h=current){
-  if(h.busy)return;
-  h.busy=true;h.data=null;h.err=null;
+  if(h.busy||showingProjects||document.hidden||settingsWindow)return;
+  const token=++sequence;
+  h.reading=token;h.busy=true;h.err=null;h.interrupted=false;
   if(h===current)render();
   try{
     if(h.kind==='wsl'){
       await updateWSL();
+      if(h.reading!==token)return;
       if(!h.running){h.err=h.err||'stopped';return;}
     }
     if(h.kind==='local')void updateWSL();
-    h.data=await invoke('inventory',{kind:h.kind,name:h.name});
-    h.time=new Date().toTimeString().slice(0,8);
-  }catch(e){h.err=Object.hasOwn(messages,String(e))?String(e):'unavailable';if(h.err==='stopped')h.running=false}
-  finally{h.busy=false;if(current===h)render();else renderNav()}
+    const data=await read('inventory','inventory',{kind:h.kind,name:h.name});
+    if(h.reading===token){h.data=data;h.time=new Date().toTimeString().slice(0,8)}
+  }catch(e){
+    if(h.reading!==token)return;
+    h.err=Object.hasOwn(messages,String(e))?String(e):'unavailable';
+    if(h.err==='stopped')h.running=false
+  }finally{
+    if(h.reading===token){
+      h.busy=false;h.reading=false;
+      if(current===h){render();schedulePoll();}else renderNav()
+    }
+  }
 }
 function select(h){
+  stopEnvironment();
   $('feedback').hidden=true;$('poll').checked=false
   current=h;sortIndex=0;direction=1;$('filter').value='';tab='ports';
   if(h.busy)render();else void refresh(h);
 }
-$('lang').onchange=e=>{pref=e.target.value;savePrefs();render();if(showingProjects)projectPane.show()};
 $('filter').oninput=renderRows;
 $('refresh').onclick=()=>refresh();
 $('add').onclick=()=>{$('validation').textContent='';$('target').value='';$('dialog').showModal();$('target').focus()};
@@ -225,7 +278,7 @@ $('remove').onclick=()=>{
 };
 $('terminal').onclick=async()=>{
   const h=current;if(h.starting)return;h.starting=true;render();
-  try{await invoke('terminal',{name:h.name});h.err='boot';h.data=null;setTimeout(()=>{if(h===current)refresh(h);else void updateWSL()},4300)}
+  try{await invoke('terminal',{name:h.name});h.err='boot';h.data=null;setTimeout(()=>{if(!showingProjects&&!document.hidden){if(h===current)refresh(h);else void updateWSL()}},4300)}
   catch{h.err='unavailable'}
   finally{h.starting=false;if(h===current)render()}
 };
@@ -255,6 +308,7 @@ let showingProjects = false;
 let environmentStarted = false;
 function switchPage(projects, load = true) {
   if (showingProjects === projects && (projects || environmentStarted) && load) return;
+  if(projects)stopEnvironment();else if(showingProjects)projectPane.hide();
   showingProjects = projects;
   $('sidebar').hidden = false;
   $('collapse').setAttribute('aria-expanded','true');
@@ -267,14 +321,15 @@ function switchPage(projects, load = true) {
   try { localStorage.setItem('workspace',projects?'projects':'environment') }
   catch { $('status').textContent = t('storeError') }
   if (projects) projectPane.show();
-  else if (load && !environmentStarted) { environmentStarted=true;refresh() }
+  else if (load && (!environmentStarted||current.interrupted)) { environmentStarted=true;refresh() }
+  else schedulePoll();
 }
 async function openProjectEnvironment(wsl) {
   switchPage(false,false);
   environmentStarted=true;
   if (!wsl) {select(local);return}
   await updateWSL();
-  if (showingProjects) return;
+  if (showingProjects||document.hidden) return;
   const ubuntu = distros.find(h=>h.name==='Ubuntu');
   if (ubuntu) select(ubuntu);
   else {
@@ -285,45 +340,13 @@ async function openProjectEnvironment(wsl) {
 $('envTab').onclick=()=>switchPage(false);
 $('projectTab').onclick=()=>switchPage(true);
 render();
-switchPage(localStorage.getItem('workspace')==='projects');
-
-;(()=>{
- if(!window.__TAURI__?.core?.invoke)return;
- const messages={
- label:['版本与更新','Version & updates'],current:['当前版本','Current version'],latest:['最新稳定版','Latest stable release'],check:['检查更新','Check for updates'],open:['下载并校验','Download & verify'],rollback:['回退上版','Restore previous'],close:['关闭','Close'],checking:['正在访问 GitHub…','Contacting GitHub…'],error:['无法检查或启动更新，请检查网络或访问发布页。','Unable to check or start the update. Check your connection or visit Releases.'],none:['已是最新版本','Up to date'],manual:['仅在点击检查时连接 GitHub。可复制下方地址查看完整安装包。','Only contacts GitHub on request. Copy the URL below for full packages.'],tip:['Windows 便携版只更换主程序，请先完成正在进行的任务。在新窗口中核对路径，退出本程序后输入 YES 确认。其他依赖变化请下载完整包。','The Windows portable updater replaces only the executable. Finish active tasks, check the path in the new window, quit the app and type YES. Use the full package for dependency changes.'],confirm:['继续打开版本管理窗口？','Open the version manager?'],started:['请在版本管理窗口继续。','Continue in the version manager window.']};
- const zh=()=>document.documentElement.lang.startsWith('zh');
- const vt=k=>messages[k][zh()?0:1];
- const make=(tag,txt)=>{let e=document.createElement(tag);e.textContent=txt||'';return e};
- const btn=(key,f)=>{let e=make('button',vt(key));e.type='button';e.onclick=f;return e};
- const invoke=window.__TAURI__.core.invoke;
- const entry=btn('label',open);
- entry.id='versionButton';
- const foot=document.querySelector('aside footer, aside .bottom');
- if(!foot)return;
- foot.append(entry);
- new MutationObserver(()=>entry.textContent=vt('label')).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
- async function open(){
- const dlg=make('dialog');dlg.id='releaseWindow';dlg.setAttribute('aria-label',vt('label'));
- const text=make('p',vt('manual')),result=make('p'),actions=make('div'),close=btn('close',()=>dlg.close());
- result.setAttribute('role','status');dlg.append(make('h2',vt('label')),text,result,actions,close);document.body.append(dlg);dlg.onclose=()=>dlg.remove();dlg.showModal();
- try{
- const meta=await invoke('release_info',{check:false});
- const url=make('code','https://github.com/'+meta.repo+'/releases');
- text.before(make('p',vt('current')+'  '+meta.version));text.after(url);
- async function run(rollback,version){
- if(!confirm(vt('confirm')+'\n'+vt('tip')))return;
- try{await invoke('release_task',{rollback,zh:zh(),version});result.textContent=vt('started');actions.replaceChildren()}catch{result.textContent=vt('error')}
- }
- const check=btn('check',async()=>{
- result.textContent=vt('checking');check.disabled=true;
- try{
- let v=await invoke('release_info',{check:true});
- result.textContent=(v.newer?vt('latest'):vt('none'))+'  '+v.latest+(meta.windows&&v.bytes?' · '+(v.bytes/1048576).toFixed(1)+' MiB':'')+'\n'+v.notes;
- if(v.newer&&meta.windows&&v.bytes){actions.prepend(btn('open',()=>run(false,v.latest)));check.remove()}
- }catch{result.textContent=vt('error')}finally{check.disabled=false}
- });
- actions.append(check);
- if(meta.windows){result.before(make('p',vt('tip')));actions.append(btn('rollback',()=>run(true,'')))}
- }catch{result.textContent=vt('error')}
- }
-})();
+if(!settingsWindow){
+  switchPage(readPreference('workspace')==='projects');
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){stopEnvironment();projectPane.hide()}
+    else if(showingProjects)projectPane.show();
+    else if(current.interrupted||(!current.data&&!current.err))refresh();
+    else schedulePoll();
+  });
+  addEventListener('pagehide',()=>{stopEnvironment();projectPane.hide()});
+}

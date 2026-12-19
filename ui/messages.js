@@ -7,6 +7,14 @@ const messages = {
  dbReady:['PostgreSQL 接受连接','PostgreSQL is accepting connections'],notReady:['未确认数据库就绪，请检查客户端工具、端口及日志。','Readiness unconfirmed. Check the client tools, port and logs.'],
  context:['仅支持本地 Docker 上下文。','Only local Docker contexts are supported.'],changed:['目标状态已变化，请刷新。','Target state changed. Refresh and retry.'],
  accepted:['已发送请求，请刷新确认最终状态。','Request sent. Refresh to check final status.'],
+  settings:['设置…','Settings…'],settingsTitle:['DevPanel 设置','DevPanel Settings'],
+  defaultRoot:['默认 Ubuntu 导入目录','Default Ubuntu import folder'],
+  defaultHint:['仅用于预填导入路径。保存不会扫描目录或启动 Ubuntu。','Prefills the import field. Saving does not scan folders or start Ubuntu.'],
+  rootExample:['Linux 绝对路径或 Ubuntu 共享路径','Absolute Linux path or Ubuntu share path'],
+  invalidRoot:['请填写具体的 Ubuntu 目录，或留空。','Enter an Ubuntu folder or leave this field blank.'],
+  retrySave:['重试保存','Retry save'],saved:['设置已保存','Settings saved'],
+  writeFailed:['无法保存设置。请检查本地存储权限和剩余空间，原设置已保留。','Settings were not saved. Check local storage permissions and free space. Previous settings were kept.'],
+  closeSettings:['完成','Done'],cancelled:['已取消，请刷新重试。','Cancelled. Refresh to try again.'],
   overview:['环境概览','Overview'], preview:['预览版','Preview'], lang:['语言','Language'],auto:['跟随系统','System default'],
   device:['设备','This computer'],local:['本地环境','Local computer'],remote:['远程主机','Remote hosts'],
   add:['添加 SSH 主机','Add SSH host'],remove:['移除','Remove'],open:['打开终端','Open terminal'],refresh:['刷新','Refresh'],
@@ -77,9 +85,16 @@ const projectMessages = {
   add: ['添加项目', 'Add project'],
   wsl: ['导入 WSL', 'Import WSL'],
   wslAsk: [
-    '确认后启动 Ubuntu，扫描所选目录及下方四层。请只导入可信的 Git 项目。',
-    'Start Ubuntu and scan this folder and up to four levels below it. Only import trusted Git projects.',
+    '请先启动 Ubuntu。将扫描此目录及下方四层，请只导入可信的 Git 项目。',
+    'Start Ubuntu first. Scan this folder and up to four levels below it. Only import trusted Git projects.',
   ],
+  useImport:['请通过“导入 WSL”添加 Ubuntu 项目。','Use Import WSL to add Ubuntu projects.'],
+  rememberRoot:['设为默认导入目录','Use as the default import folder'],
+  rootFailed:['导入完成，但默认目录未保存。请检查存储权限，在设置里重试。','Import finished. Check storage access and retry saving the default folder in Settings.'],
+  timeout:['Git 查询超时，请刷新。','Git timed out. Refresh to try again.'],
+  pending:['等待读取','Not checked yet'], reading:['正在读取 Git 状态…','Reading Git status…'],
+  preview:['仅显示前 {count} 条','Showing the first {count} changes'],
+  stop:['停止读取','Stop reading'],
   wslFolder: ['Ubuntu 项目目录', 'Ubuntu project folder'],
   wslHint: ['输入 Linux 绝对路径，或粘贴资源管理器中的 Ubuntu 路径。', 'Enter an absolute Linux path or paste an Ubuntu path from File Explorer.'],
   wslImport: ['导入', 'Import'],
@@ -106,3 +121,6 @@ const projectMessages = {
   queued: ['排队中', 'Queued'],
   in_progress: ['运行中', 'Running'],
 };
+
+const versionMessages={
+ label:['版本与更新','Version & updates'],current:['当前版本','Current version'],latest:['最新稳定版','Latest stable release'],check:['检查更新','Check for updates'],open:['下载并校验','Download & verify'],rollback:['回退上版','Restore previous'],close:['关闭','Close'],checking:['正在访问 GitHub…','Contacting GitHub…'],error:['无法检查或启动更新，请检查网络或访问发布页。','Unable to check or start the update. Check your connection or visit Releases.'],none:['已是最新版本','Up to date'],manual:['仅在点击检查时连接 GitHub。可复制下方地址查看完整安装包。','Only contacts GitHub on request. Copy the URL below for full packages.'],tip:['Windows 便携版只更换主程序，请先完成正在进行的任务。在新窗口中核对路径，退出本程序后输入 YES 确认。其他依赖变化请下载完整包。','The Windows portable updater replaces only the executable. Finish active tasks, check the path in the new window, quit the app and type YES. Use the full package for dependency changes.'],confirm:['继续打开版本管理窗口？','Open the version manager?'],started:['请在版本管理窗口继续。','Continue in the version manager window.']};

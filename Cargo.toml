@@ -1,6 +1,6 @@
 [package]
 name = "devpanel"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 license = "MIT"
 description = "Project and development environment workspace"
@@ -26,3 +26,8 @@ debug = 0
 name = "DevPanel"
 path = "src/main.rs"
 required-features = ["desktop"]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

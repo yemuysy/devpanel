@@ -1,5 +1,7 @@
+use crate::probe::Probe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::io::Read;
 use std::{fs, io::ErrorKind, path::Path, process::Command};
 
 type CatalogResult<T> = Result<T, &'static str>;
@@ -52,18 +54,7 @@ pub fn cmd(prog: &str) -> Command {
     c
 }
 pub fn wsl_active() -> bool {
-    if !cfg!(windows) {
-        return false;
-    }
-    cmd("wsl.exe")
-        .args(["--list", "--running", "--quiet"])
-        .output()
-        .is_ok_and(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .replace('\0', "")
-                .lines()
-                .any(|line| line.trim() == "Ubuntu")
-        })
+    ubuntu_running(&Probe::default())
 }
 pub fn github_url(s: &str) -> Option<String> {
     let path = s
@@ -146,91 +137,222 @@ pub fn merge_wsl(items: &mut Vec<Project>, root: &str, output: &[u8]) -> usize {
     matched
 }
 
+const PREVIEW: usize = 100;
+const LINE_LIMIT: usize = 16 * 1024;
+#[derive(Default)]
+struct Status {
+    branch: String,
+    count: usize,
+    changes: Vec<String>,
+}
+
+// Porcelain v1 quotes embedded newlines. Never call lines()/read_until() on
+// untrusted output: a single unterminated record may be larger than the repo.
+fn parse_status(mut stream: impl Read, detail: bool) -> CatalogResult<Status> {
+    let mut result = Status::default();
+    let mut header = true;
+    let mut record = Vec::new();
+    let mut clipped = false;
+    let mut terminated = false;
+    let mut chunk = [0; 16 * 1024];
+    loop {
+        let n = stream.read(&mut chunk).map_err(|_| "git")?;
+        if n == 0 {
+            break;
+        }
+        for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
+            let end = part.ends_with(b"\n");
+            let bytes = &part[..part.len() - usize::from(end)];
+            let keep = header || (detail && result.count < PREVIEW);
+            if keep {
+                let take = (LINE_LIMIT - record.len()).min(bytes.len());
+                record.extend_from_slice(&bytes[..take]);
+                clipped |= take < bytes.len();
+            }
+            terminated = end;
+            if !end {
+                continue;
+            }
+            if keep {
+                let mut text =
+                    String::from_utf8_lossy(record.strip_suffix(b"\r").unwrap_or(&record))
+                        .into_owned();
+                if clipped {
+                    text.push('…');
+                }
+                if header {
+                    let branch = text.strip_prefix("## ").ok_or("git")?;
+                    result.branch = branch
+                        .strip_prefix("No commits yet on ")
+                        .or_else(|| branch.strip_prefix("Initial commit on "))
+                        .unwrap_or(branch)
+                        .to_owned();
+                } else {
+                    result.changes.push(text);
+                }
+                record.clear();
+                clipped = false;
+            }
+            if !header {
+                result.count += 1;
+            }
+            header = false;
+        }
+    }
+    if header || !terminated {
+        return Err("git");
+    }
+    Ok(result)
+}
+
+fn ubuntu_if_running(active: CatalogResult<Vec<String>>) -> CatalogResult<Command> {
+    if !active.is_ok_and(|names| names.iter().any(|name| name == "Ubuntu")) {
+        return Err("stopped");
+    }
+    #[cfg(windows)]
+    let mut command = crate::system("wsl.exe");
+    #[cfg(not(windows))]
+    let mut command = cmd("wsl.exe");
+    command.args(["-d", "Ubuntu"]);
+    Ok(command)
+}
+
+pub fn ubuntu_command(probe: &Probe) -> CatalogResult<Command> {
+    probe.check()?;
+    #[cfg(windows)]
+    let active = crate::wsl_names(probe, true);
+    #[cfg(not(windows))]
+    let active = Err("platform");
+    ubuntu_if_running(active)
+}
+
+pub fn ubuntu_running(probe: &Probe) -> bool {
+    ubuntu_command(probe).is_ok()
+}
+
+// A legacy Windows entry can name a WSL UNC share even when wsl=false.
+// Do not stat or canonicalize it: that would wake the distribution.
+pub fn wsl_share(path: &str) -> bool {
+    let path = path.replace('/', "\\").to_ascii_lowercase();
+    let unc = path
+        .strip_prefix(r"\\?\unc\")
+        .or_else(|| path.strip_prefix(r"\\.\unc\"))
+        .or_else(|| path.strip_prefix(r"\\"));
+    unc.is_some_and(|s| matches!(s.split('\\').next(), Some("wsl.localhost" | "wsl$")))
+}
+
 impl Project {
     pub fn valid(&self) -> bool {
         if self.wsl {
             cfg!(windows) && wsl_root(&self.path).as_deref() == Some(self.path.as_str())
         } else {
             let p = std::path::Path::new(&self.path);
-            p.is_absolute() && p.join(".git").exists()
+            !(cfg!(windows) && wsl_share(&self.path)) && p.is_absolute() && p.join(".git").exists()
         }
     }
-    fn git(&self, args: &[&str]) -> Option<String> {
+    fn git_command(&self, probe: &Probe, args: &[&str]) -> CatalogResult<Command> {
+        probe.check()?;
         let mut c = if self.wsl {
-            let mut c = cmd("wsl.exe");
-            c.args(["-d", "Ubuntu", "--cd", &self.path, "--exec", "git"]);
+            let mut c = ubuntu_command(probe)?;
+            c.args(["--cd", &self.path, "--exec", "git"]);
             c
         } else {
             let mut c = cmd("git");
             c.current_dir(&self.path);
             c
         };
-        let out = c
-            .args([
-                "--no-optional-locks",
-                "--no-pager",
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.quotePath=false",
-            ])
-            .args(args)
-            .output()
-            .ok()?;
-        out.status
-            .success()
-            .then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
+        c.args([
+            "--no-optional-locks",
+            "--no-pager",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.quotePath=false",
+        ])
+        .args(args);
+        Ok(c)
     }
-    pub fn inspect(&self, id: usize, running: bool) -> Value {
+    fn text(&self, probe: &Probe, args: &[&str]) -> Option<String> {
+        let cmd = self.git_command(probe, args).ok()?;
+        let out = probe.output(cmd, "", 12).ok()?;
+        Some(String::from_utf8_lossy(&out).trim_end().to_owned())
+    }
+    pub fn slug(&self, probe: &Probe) -> Option<String> {
+        self.text(probe, &["config", "--get", "remote.origin.url"])
+            .and_then(|s| github_url(&s))
+    }
+
+    pub fn entry(&self, id: usize) -> Value {
         let name = self.path.rsplit(['\\', '/']).next().unwrap_or_default();
-        let mut result = json!({"id":id,"name":name,"path":self.path,"wsl":self.wsl});
+        json!({"id":id,"name":name,"path":self.path,"wsl":self.wsl})
+    }
+
+    pub fn inspect(&self, id: usize, running: bool) -> Value {
         if self.wsl && !running {
+            let mut result = self.entry(id);
             result["error"] = json!("stopped");
             return result;
         }
+        self.snapshot(id, &Probe::default(), true)
+    }
+
+    pub fn snapshot(&self, id: usize, probe: &Probe, detail: bool) -> Value {
+        let mut result = self.entry(id);
         if !self.valid() {
             result["error"] = json!("missing");
             return result;
         }
-        if let Some(status) = self.git(&[
-            "status",
-            "--porcelain=v1",
-            "--branch",
-            "--untracked-files=normal",
-        ]) {
-            // Keep branch and changes in one snapshot. Git prefixes an unborn
-            // branch with a status message, which isn't part of the ref name.
-            let mut lines = status.lines();
-            let header = lines.next().unwrap_or("").trim_start_matches("## ");
-            let branch = header
-                .strip_prefix("No commits yet on ")
-                .or_else(|| header.strip_prefix("Initial commit on "))
-                .unwrap_or(header);
-            result["branch"] = json!(branch);
-            result["changes"] = json!(lines.clone().take(100).collect::<Vec<_>>());
-            result["count"] = json!(lines.count());
+        let status = self
+            .git_command(
+                probe,
+                &[
+                    "status",
+                    "--porcelain=v1",
+                    "--branch",
+                    "--untracked-files=normal",
+                ],
+            )
+            .and_then(|cmd| probe.read(cmd, "", 30, move |out| parse_status(out, detail)));
+        let status = match status {
+            Ok(status) => status,
+            Err(error) => {
+                result["error"] = json!(match error {
+                    "stopped" | "cancelled" | "timeout" => error,
+                    _ => "git",
+                });
+                return result;
+            }
+        };
+        result["branch"] = json!(status.branch);
+        result["count"] = json!(status.count);
+        if detail {
+            result["changes"] = json!(status.changes);
             result["log"] = json!(self
-                .git(&["log", "-7", "--no-show-signature", "--format=%h  %cs  %s"])
+                .text(
+                    probe,
+                    &["log", "-7", "--no-show-signature", "--format=%h  %cs  %s"]
+                )
                 .unwrap_or_default()
                 .lines()
                 .collect::<Vec<_>>());
-            result["slug"] = json!(self
-                .git(&["config", "--get", "remote.origin.url"])
-                .and_then(|s| github_url(&s)));
+            result["slug"] = json!(self.slug(probe));
             let files = self
-                .git(&[
-                    "ls-files",
-                    "--",
-                    "Cargo.toml",
-                    "go.mod",
-                    "package.json",
-                    "pom.xml",
-                    "pyproject.toml",
-                    "build.gradle",
-                    "tauri.conf.json",
-                ])
+                .text(
+                    probe,
+                    &[
+                        "ls-files",
+                        "--",
+                        "Cargo.toml",
+                        "go.mod",
+                        "package.json",
+                        "pom.xml",
+                        "pyproject.toml",
+                        "build.gradle",
+                        "tauri.conf.json",
+                    ],
+                )
                 .unwrap_or_default();
             result["stack"] = json!(files
                 .lines()
@@ -244,8 +366,6 @@ impl Project {
                 })
                 .collect::<Vec<_>>()
                 .join(" · "));
-        } else {
-            result["error"] = json!("git")
         }
         result
     }
@@ -355,18 +475,21 @@ mod tests {
         assert_eq!(initial["branch"], "feature/first");
         assert_eq!(initial["count"], 1);
         assert_eq!(initial["changes"][0], "?? sample.txt");
-        assert!(p.git(&["add", "sample.txt"]).is_some());
+        assert!(p.text(&Probe::default(), &["add", "sample.txt"]).is_some());
         assert!(p
-            .git(&[
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.invalid",
-                "commit",
-                "--no-gpg-sign",
-                "-m",
-                "Initial"
-            ])
+            .text(
+                &Probe::default(),
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "--no-gpg-sign",
+                    "-m",
+                    "Initial"
+                ]
+            )
             .is_some());
         let clean = p.inspect(0, false);
         assert_eq!(clean["branch"], "feature/first");
@@ -375,6 +498,49 @@ mod tests {
         let changed = p.inspect(0, false);
         assert_eq!(changed["changes"][0], " M sample.txt");
         assert_eq!(changed["count"], 1);
+    }
+    #[test]
+    fn bounded_status_preserves_total_and_git_spacing() {
+        let mut raw = b"## main...origin/main [ahead 1]\r\n M test file  \r\n".to_vec();
+        raw.extend_from_slice("?? 中文目录/新文件\n".as_bytes());
+        raw.extend(std::iter::repeat_n(b'x', LINE_LIMIT * 10));
+        raw.push(b'\n');
+        for _ in 3..50_000 {
+            raw.extend_from_slice(b"?? dir/\n");
+        }
+        let summary = parse_status(raw.as_slice(), false).unwrap();
+        let status = parse_status(raw.as_slice(), true).unwrap();
+        assert_eq!(status.branch, "main...origin/main [ahead 1]");
+        assert_eq!(status.count, 50_000);
+        assert_eq!(summary.count, 50_000);
+        assert!(summary.changes.is_empty());
+        assert_eq!(status.changes.len(), 100);
+        assert_eq!(status.changes[0], " M test file  ");
+        assert_eq!(status.changes[1], "?? 中文目录/新文件");
+        assert_eq!(status.changes[2].len(), LINE_LIMIT + "…".len());
+        assert!(parse_status(&b"bad header\n"[..], true).is_err());
+        assert!(parse_status(&b"## main\n?? partial"[..], true).is_err());
+    }
+
+    #[test]
+    fn legacy_unc_shares_are_detected_before_stat() {
+        for path in [
+            r"\\WSL.LocalHost\Ubuntu\work",
+            r"\\?\UNC\wsl$\Ubuntu\code",
+            "//wsl$/Ubuntu/repo",
+        ] {
+            assert!(wsl_share(path));
+        }
+        assert!(!wsl_share(r"C:\WSL\code"));
+    }
+
+    #[test]
+    fn stopped_or_unavailable_never_builds_a_launch_command() {
+        for active in [Ok(vec![]), Ok(vec!["Ubuntu-24.04".into()]), Err("timeout")] {
+            assert_eq!(ubuntu_if_running(active).unwrap_err(), "stopped");
+        }
+        let command = ubuntu_if_running(Ok(vec!["Ubuntu".into()])).unwrap();
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["-d", "Ubuntu"]);
     }
     #[test]
     fn stopped() {

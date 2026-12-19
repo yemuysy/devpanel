@@ -28,6 +28,7 @@ jobs:
       - run: node scripts/check.cjs
       - run: node --check ui/app.js
       - run: node --check ui/projects.js
+      - run: node --check ui/settings.js
       - run: node tests/messages.cjs
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features

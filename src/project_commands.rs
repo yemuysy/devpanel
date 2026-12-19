@@ -1,8 +1,9 @@
 use serde_json::{json, Value};
 
+use devpanel::probe::Probe;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 type R<T> = Result<T, &'static str>;
 fn id(v: &Value) -> R<usize> {
     v["id"].as_u64().map(|i| i as usize).ok_or("missing")
@@ -18,41 +19,55 @@ fn open_path(path: &str) -> R<Value> {
     Ok(Value::Null)
 }
 #[tauri::command]
-pub async fn project_action(op: String, data: Value) -> R<Value> {
+pub async fn project_action(op: String, data: Value, ticket: Option<u64>) -> R<Value> {
     tauri::async_runtime::spawn_blocking(move || {
-        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-        let _lock = LOCK
-            .get_or_init(|| Mutex::new(()))
-            .try_lock()
-            .map_err(|_| "busy")?;
-        dispatch(&op, &data)
+        if op == "validateRoot" {
+            return data["root"]
+                .as_str()
+                .and_then(projects::wsl_root)
+                .map(Value::String)
+                .ok_or("wslInvalid");
+        }
+        let probe = match op.as_str() {
+            "detail" | "summary" | "cloud" | "wsl" => {
+                crate::lane(&op).begin(ticket.ok_or("cancelled")?)
+            }
+            _ => Probe::default(),
+        };
+        probe.check()?;
+        // Serialise catalog writers, never hold the lock while inspecting Git.
+        static WRITER: Mutex<()> = Mutex::new(());
+        let _lock = if matches!(op.as_str(), "list" | "add" | "forget" | "wsl") {
+            Some(WRITER.lock().map_err(|_| "busy")?)
+        } else {
+            None
+        };
+        let result = dispatch(&op, &data, &probe);
+        probe.check()?;
+        result
     })
     .await
     .map_err(|_| "failed")?
 }
-use devpanel::projects::{self, cmd, wsl_active, Project};
-fn cloud(path: &str) -> R<Value> {
+use devpanel::projects::{self, cmd, Project};
+fn cloud(path: &str, probe: &Probe) -> R<Value> {
     let url = format!("https://api.github.com/repos/{path}");
-    let output = cmd("curl")
-        .args([
-            "-q",
-            "-fsS",
-            "--max-time",
-            "12",
-            "--proto",
-            "=https",
-            "--max-filesize",
-            "1500000",
-            &url,
-        ])
-        .output()
-        .map_err(|_| "network")?;
-    if !output.status.success() {
-        return Err("network");
-    }
-    serde_json::from_slice(&output.stdout).map_err(|_| "network")
+    let mut command = cmd("curl");
+    command.args([
+        "-q",
+        "-fsS",
+        "--max-time",
+        "12",
+        "--proto",
+        "=https",
+        "--max-filesize",
+        "1500000",
+        &url,
+    ]);
+    let output = probe.output(command, "", 13).map_err(|_| "network")?;
+    serde_json::from_slice(&output).map_err(|_| "network")
 }
-fn dispatch(op: &str, data: &Value) -> R<Value> {
+fn dispatch(op: &str, data: &Value, probe: &Probe) -> R<Value> {
     let root = dirs::data_local_dir().ok_or("config")?;
     let mut items = projects::load(&root)?;
     let save = |items: &[Project]| projects::store(&root, items, true);
@@ -62,6 +77,9 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
             let Some(path) = rfd::FileDialog::new().pick_folder() else {
                 return Ok(Value::Null);
             };
+            if cfg!(windows) && projects::wsl_share(&path.to_string_lossy()) {
+                return Err("useImport");
+            }
             let p = Project {
                 path: dunce::canonicalize(path)
                     .map_err(|_| "missing")?
@@ -86,28 +104,24 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
                 .and_then(projects::wsl_root)
                 .ok_or("wslInvalid")?;
             // No shell or fallback working directory. Depth 5 counts the .git marker itself.
-            let o = cmd("wsl.exe")
-                .args([
-                    "-d",
-                    "Ubuntu",
-                    "--exec",
-                    "/usr/bin/find",
-                    "-H",
-                    &folder,
-                    "-maxdepth",
-                    "5",
-                    "-name",
-                    ".git",
-                    "-prune",
-                    "-print0",
-                ])
-                .output()
-                .map_err(|_| "wslScan")?;
-            if !o.status.success() {
-                return Err("wslScan");
-            }
+            let mut find = projects::ubuntu_command(probe)?;
+            find.args([
+                "--exec",
+                "/usr/bin/find",
+                "-H",
+                &folder,
+                "-maxdepth",
+                "5",
+                "-name",
+                ".git",
+                "-prune",
+                "-print0",
+            ]);
+            let output = probe.output(find, "", 60).map_err(|_| "wslScan")?;
+            probe.check()?;
             let before = items.len();
-            let matched = projects::merge_wsl(&mut items, &folder, &o.stdout);
+            let matched = projects::merge_wsl(&mut items, &folder, &output);
+            probe.check()?;
             let added = items.len() - before;
             if added > 0 {
                 save(&items)?;
@@ -128,10 +142,13 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
                 save(&items)?;
                 return Ok(Value::Null);
             }
+            if matches!(other, "detail" | "summary") {
+                return Ok(p.snapshot(i, probe, other == "detail"));
+            }
             if !p.valid() {
                 return Err("missing");
             }
-            if p.wsl && !wsl_active() {
+            if p.wsl && !projects::ubuntu_running(probe) {
                 return Err("stopped");
             }
             let name = if p.wsl {
@@ -193,13 +210,12 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
                     return Err("openError");
                 }
                 "cloud" | "repo" => {
-                    let meta = p.inspect(i, true);
-                    let slug = meta["slug"].as_str().ok_or("git")?;
+                    let slug = p.slug(probe).ok_or("git")?;
                     if other == "repo" {
                         return open_path(&format!("https://github.com/{slug}"));
                     }
-                    let runs = cloud(&format!("{slug}/actions/runs?per_page=1"))?;
-                    let release = cloud(&format!("{slug}/releases?per_page=1"))?;
+                    let runs = cloud(&format!("{slug}/actions/runs?per_page=1"), probe)?;
+                    let release = cloud(&format!("{slug}/releases?per_page=1"), probe)?;
                     let latest = &runs["workflow_runs"][0];
                     return Ok(
                         json!({"status":latest["conclusion"].as_str().or(latest["status"].as_str()),"version":release[0]["tag_name"]}),
@@ -209,11 +225,10 @@ fn dispatch(op: &str, data: &Value) -> R<Value> {
             }
         }
     }
-    let running = items.iter().any(|p| p.wsl) && wsl_active();
     let rows = items
         .iter()
         .enumerate()
-        .map(|(i, p)| p.inspect(i, running))
+        .map(|(i, p)| p.entry(i))
         .collect::<Vec<_>>();
     if let Some((folder, matched, added)) = imported {
         Ok(json!({"root":folder,"matched":matched,"added":added,"rows":rows}))
