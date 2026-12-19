@@ -105,18 +105,8 @@ fn dispatch(op: &str, data: &Value, probe: &Probe) -> R<Value> {
                 .ok_or("wslInvalid")?;
             // No shell or fallback working directory. Depth 5 counts the .git marker itself.
             let mut find = projects::ubuntu_command(probe)?;
-            find.args([
-                "--exec",
-                "/usr/bin/find",
-                "-H",
-                &folder,
-                "-maxdepth",
-                "5",
-                "-name",
-                ".git",
-                "-prune",
-                "-print0",
-            ]);
+            find.args(["--exec", "/usr/bin/find"])
+                .args(projects::import_search_args(&folder));
             let output = probe.output(find, "", 60).map_err(|_| "wslScan")?;
             probe.check()?;
             let before = items.len();

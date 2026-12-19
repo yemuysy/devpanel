@@ -1,7 +1,7 @@
 use crate::probe::Probe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::{fs, io::ErrorKind, path::Path, process::Command};
 
 type CatalogResult<T> = Result<T, &'static str>;
@@ -110,6 +110,29 @@ pub fn wsl_root(input: &str) -> Option<String> {
     (!root.is_empty()).then_some(root)
 }
 
+// Never prune the requested folder itself, even when it is named target.
+// 只跳过下层的 target 目录，保留用户明确选择的起点。
+pub fn import_search_args(root: &str) -> [&str; 16] {
+    [
+        "-H",
+        root,
+        "-mindepth",
+        "1",
+        "-maxdepth",
+        "5",
+        "-name",
+        "target",
+        "-type",
+        "d",
+        "-prune",
+        "-o",
+        "-name",
+        ".git",
+        "-prune",
+        "-print0",
+    ]
+}
+
 // find prints NUL-separated absolute .git markers, including the chosen folder itself.
 pub fn merge_wsl(items: &mut Vec<Project>, root: &str, output: &[u8]) -> usize {
     let mut matched = 0;
@@ -120,7 +143,11 @@ pub fn merge_wsl(items: &mut Vec<Project>, root: &str, output: &[u8]) -> usize {
         let Some(path) = marker.strip_suffix("/.git") else {
             continue;
         };
-        if !(path == root || path.strip_prefix(root).is_some_and(|s| s.starts_with('/')))
+        let Some(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        if (!relative.is_empty() && !relative.starts_with('/'))
+            || relative.split('/').any(|part| part == "target")
             || wsl_root(path).as_deref() != Some(path)
         {
             continue;
@@ -139,68 +166,116 @@ pub fn merge_wsl(items: &mut Vec<Project>, root: &str, output: &[u8]) -> usize {
 
 const PREVIEW: usize = 100;
 const LINE_LIMIT: usize = 16 * 1024;
+
+#[derive(Serialize)]
+struct Change {
+    code: String,
+    path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+}
+
 #[derive(Default)]
 struct Status {
     branch: String,
     count: usize,
-    changes: Vec<String>,
+    changes: Vec<Change>,
 }
 
-// Porcelain v1 quotes embedded newlines. Never call lines()/read_until() on
-// untrusted output: a single unterminated record may be larger than the repo.
-fn parse_status(mut stream: impl Read, detail: bool) -> CatalogResult<Status> {
-    let mut result = Status::default();
-    let mut header = true;
-    let mut record = Vec::new();
+// Porcelain v1 -z keeps literal paths. Consume the entire field, but retain only a
+// bounded prefix. Even summary reads need XY to count a rename as one change.
+// NUL 分隔保留原始路径。摘要只取状态前缀，重命名的两个路径只算一条。
+fn field(input: &mut impl BufRead, buf: &mut Vec<u8>, limit: usize) -> CatalogResult<Option<bool>> {
+    buf.clear();
     let mut clipped = false;
-    let mut terminated = false;
-    let mut chunk = [0; 16 * 1024];
     loop {
-        let n = stream.read(&mut chunk).map_err(|_| "git")?;
-        if n == 0 {
-            break;
+        let chunk = input.fill_buf().map_err(|_| "git")?;
+        if chunk.is_empty() {
+            return if buf.is_empty() && !clipped {
+                Ok(None)
+            } else {
+                Err("git")
+            };
         }
-        for part in chunk[..n].split_inclusive(|b| *b == b'\n') {
-            let end = part.ends_with(b"\n");
-            let bytes = &part[..part.len() - usize::from(end)];
-            let keep = header || (detail && result.count < PREVIEW);
-            if keep {
-                let take = (LINE_LIMIT - record.len()).min(bytes.len());
-                record.extend_from_slice(&bytes[..take]);
-                clipped |= take < bytes.len();
-            }
-            terminated = end;
-            if !end {
-                continue;
-            }
-            if keep {
-                let mut text =
-                    String::from_utf8_lossy(record.strip_suffix(b"\r").unwrap_or(&record))
-                        .into_owned();
-                if clipped {
-                    text.push('…');
-                }
-                if header {
-                    let branch = text.strip_prefix("## ").ok_or("git")?;
-                    result.branch = branch
-                        .strip_prefix("No commits yet on ")
-                        .or_else(|| branch.strip_prefix("Initial commit on "))
-                        .unwrap_or(branch)
-                        .to_owned();
-                } else {
-                    result.changes.push(text);
-                }
-                record.clear();
-                clipped = false;
-            }
-            if !header {
-                result.count += 1;
-            }
-            header = false;
+        let end = chunk.iter().position(|&b| b == 0);
+        let n = end.unwrap_or(chunk.len());
+        let take = n.min(limit - buf.len());
+        buf.extend_from_slice(&chunk[..take]);
+        clipped |= take < n;
+        input.consume(n + usize::from(end.is_some()));
+        if end.is_some() {
+            return Ok(Some(clipped));
         }
     }
-    if header || !terminated {
-        return Err("git");
+}
+
+fn preview(bytes: &[u8], clipped: bool) -> String {
+    // Leave a partial UTF-8 character outside a clipped preview.
+    // 预览截断时不留下半个中文字符。
+    let bytes = if clipped {
+        match std::str::from_utf8(bytes) {
+            Err(e) if e.error_len().is_none() => &bytes[..e.valid_up_to()],
+            _ => bytes,
+        }
+    } else {
+        bytes
+    };
+    let mut value = String::from_utf8_lossy(bytes).into_owned();
+    if clipped {
+        value.push('…');
+    }
+    value
+}
+
+fn parse_status(stream: impl Read, detail: bool) -> CatalogResult<Status> {
+    let mut input = BufReader::with_capacity(LINE_LIMIT, stream);
+    let mut raw = Vec::new();
+    let clipped = field(&mut input, &mut raw, LINE_LIMIT)?.ok_or("git")?;
+    let header = preview(&raw, clipped);
+    let branch = header
+        .strip_prefix("## ")
+        .filter(|s| !s.is_empty())
+        .ok_or("git")?;
+    let mut result = Status {
+        branch: branch
+            .strip_prefix("No commits yet on ")
+            .or_else(|| branch.strip_prefix("Initial commit on "))
+            .unwrap_or(branch)
+            .to_owned(),
+        ..Status::default()
+    };
+    loop {
+        let keep = detail && result.count < PREVIEW;
+        let limit = if keep { LINE_LIMIT } else { 4 };
+        let Some(clipped) = field(&mut input, &mut raw, limit)? else {
+            break;
+        };
+        if raw.len() < 4 || raw[2] != b' ' || !raw[..2].iter().all(|ch| matches!(ch, b' '..=b'~')) {
+            return Err("git");
+        }
+        let paired = raw[..2].iter().any(|b| matches!(b, b'R' | b'C'));
+        let remaining = LINE_LIMIT - raw.len();
+        let mut change = keep.then(|| Change {
+            code: String::from_utf8_lossy(&raw[..2]).into_owned(),
+            path: preview(&raw[3..], clipped),
+            from: None,
+        });
+        // In -z output the destination comes first, then the source.
+        // 重命名和复制先给出新路径，再给出旧路径，不能用箭头拆分。
+        if paired {
+            let cut =
+                field(&mut input, &mut raw, if keep { remaining } else { 1 })?.ok_or("git")?;
+            if raw.is_empty() && !cut {
+                return Err("git");
+            }
+            if let Some(entry) = &mut change {
+                entry.from = Some(preview(&raw, cut));
+            }
+        }
+        if let Some(entry) = change {
+            result.changes.push(entry);
+        }
+        result.count += 1;
     }
     Ok(result)
 }
@@ -316,6 +391,7 @@ impl Project {
                 &[
                     "status",
                     "--porcelain=v1",
+                    "-z",
                     "--branch",
                     "--untracked-files=normal",
                 ],
@@ -481,7 +557,10 @@ mod tests {
         let initial = p.inspect(0, false);
         assert_eq!(initial["branch"], "feature/first");
         assert_eq!(initial["count"], 1);
-        assert_eq!(initial["changes"][0], "?? sample.txt");
+        assert_eq!(
+            initial["changes"][0],
+            json!({"code":"??","path":"sample.txt"})
+        );
         assert!(p.text(&Probe::default(), &["add", "sample.txt"]).is_some());
         assert!(p
             .text(
@@ -503,17 +582,20 @@ mod tests {
         assert_eq!(clean["count"], 0);
         std::fs::write(d.path().join("sample.txt"), "changed").unwrap();
         let changed = p.inspect(0, false);
-        assert_eq!(changed["changes"][0], " M sample.txt");
+        assert_eq!(
+            changed["changes"][0],
+            json!({"code":" M","path":"sample.txt"})
+        );
         assert_eq!(changed["count"], 1);
     }
     #[test]
     fn bounded_status_preserves_total_and_git_spacing() {
-        let mut raw = b"## main...origin/main [ahead 1]\r\n M test file  \r\n".to_vec();
-        raw.extend_from_slice("?? 中文目录/新文件\n".as_bytes());
+        let mut raw = b"## main...origin/main [ahead 1]\0 M test file  \0".to_vec();
+        raw.extend_from_slice("?? 中文目录/新文件\0?? ".as_bytes());
         raw.extend(std::iter::repeat_n(b'x', LINE_LIMIT * 10));
-        raw.push(b'\n');
+        raw.push(0);
         for _ in 3..50_000 {
-            raw.extend_from_slice(b"?? dir/\n");
+            raw.extend_from_slice(b"?? dir/\0");
         }
         let summary = parse_status(raw.as_slice(), false).unwrap();
         let status = parse_status(raw.as_slice(), true).unwrap();
@@ -522,11 +604,178 @@ mod tests {
         assert_eq!(summary.count, 50_000);
         assert!(summary.changes.is_empty());
         assert_eq!(status.changes.len(), 100);
-        assert_eq!(status.changes[0], " M test file  ");
-        assert_eq!(status.changes[1], "?? 中文目录/新文件");
-        assert_eq!(status.changes[2].len(), LINE_LIMIT + "…".len());
-        assert!(parse_status(&b"bad header\n"[..], true).is_err());
-        assert!(parse_status(&b"## main\n?? partial"[..], true).is_err());
+        assert_eq!(status.changes[0].code, " M");
+        assert_eq!(status.changes[0].path, "test file  ");
+        assert_eq!(status.changes[1].path, "中文目录/新文件");
+        assert_eq!(status.changes[2].path.len(), LINE_LIMIT - 3 + "…".len());
+        assert!(parse_status(&b"bad header\0"[..], true).is_err());
+        assert!(parse_status(&b"## main\0?? partial"[..], true).is_err());
+    }
+
+    #[test]
+    fn literal_names_renames_copies_and_unmerged_records() {
+        let raw="## main\0 M  空 格.md  \0R  新 -> 文件.rs\0旧 -> 文件.rs\0C  copy\n2\0old\r\nname\0RM target.txt\0source.txt\0 R work\0base\0UU conflict\0?? crates/\0";
+        let status = parse_status(raw.as_bytes(), true).unwrap();
+        assert_eq!(status.count, 7);
+        assert_eq!(status.changes[0].path, " 空 格.md  ");
+        assert_eq!(status.changes[1].path, "新 -> 文件.rs");
+        assert_eq!(status.changes[1].from.as_deref(), Some("旧 -> 文件.rs"));
+        assert_eq!(status.changes[2].path, "copy\n2");
+        assert_eq!(status.changes[2].from.as_deref(), Some("old\r\nname"));
+        assert_eq!(status.changes[3].code, "RM");
+        assert_eq!(status.changes[4].from.as_deref(), Some("base"));
+        assert_eq!(status.changes[5].code, "UU");
+        assert_eq!(status.changes[6].path, "crates/");
+        let summary = parse_status(raw.as_bytes(), false).unwrap();
+        assert_eq!(summary.count, status.count);
+        assert!(summary.changes.is_empty());
+        for invalid in [
+            "## main\0R  new\0",
+            "## main\0C  new\0old",
+            "## main\0 R new\0\0",
+            "## main\0?? \0",
+            "## main\0x\0",
+        ] {
+            for detail in [false, true] {
+                assert!(parse_status(invalid.as_bytes(), detail).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn paired_entries_remain_bounded_across_preview_and_chunk_boundaries() {
+        let mut raw = "## main\0".to_owned();
+        raw.push_str(&" M sample\0".repeat(PREVIEW - 1));
+        raw.push_str("R  new\0");
+        raw.push_str(&"旧".repeat(LINE_LIMIT));
+        raw.push_str("\0C  next\0");
+        raw.push_str(&"a".repeat(2 * LINE_LIMIT));
+        raw.push_str("\0?? last\0");
+        let status = parse_status(raw.as_bytes(), true).unwrap();
+        assert_eq!(status.count, PREVIEW + 2);
+        assert_eq!(status.changes.len(), PREVIEW);
+        let last = status.changes.last().unwrap();
+        assert_eq!(last.path, "new");
+        let old = last.from.as_deref().unwrap();
+        assert!(old.ends_with('…') && old.len() <= LINE_LIMIT);
+        assert!(!old.contains(char::REPLACEMENT_CHARACTER));
+        let oversized = format!("## main\0?? {}\0", "测".repeat(LINE_LIMIT));
+        let path = &parse_status(oversized.as_bytes(), true).unwrap().changes[0].path;
+        assert!(path.ends_with('…') && !path.contains(char::REPLACEMENT_CHARACTER));
+        assert_eq!(
+            parse_status(raw.as_bytes(), false).unwrap().count,
+            status.count
+        );
+    }
+
+    #[test]
+    fn explicit_import_root_and_known_targets_are_preserved() {
+        let known = Project {
+            path: "/home/a/target/reapply".into(),
+            wsl: true,
+        };
+        let mut items = vec![known.clone()];
+        let all=b"/home/a/.git\0/home/a/target/reapply/.git\0/home/a/code/target/scratch/.git\0/home/a/target-extra/.git\0/home/a/reapply/.git\0";
+        assert_eq!(merge_wsl(&mut items, "/home/a", all), 3);
+        assert!(items[0] == known);
+        assert_eq!(items.len(), 4);
+        assert_eq!(merge_wsl(&mut items, "/home/a/target/reapply", all), 1);
+        assert_eq!(items.len(), 4);
+        let mut fresh = Vec::new();
+        assert_eq!(merge_wsl(&mut fresh, "/home/a/target", all), 1);
+        assert_eq!(fresh[0].path, known.path);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn find_skips_nested_target_but_accepts_it_as_the_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let p = tmp.path().join("代码 [example]");
+        for folder in [
+            ".git",
+            "project/.git",
+            "project/target/reapply/.git",
+            "target/.git",
+            "target/test/.git",
+            "target-extra/.git",
+        ] {
+            fs::create_dir_all(p.join(folder)).unwrap();
+        }
+        for (path, n) in [
+            (&p, 3),
+            (&p.join("target"), 2),
+            (&p.join("project/target/reapply"), 1),
+        ] {
+            let root = path.to_str().unwrap();
+            let scan = cmd("/usr/bin/find")
+                .args(import_search_args(root))
+                .output()
+                .unwrap();
+            assert!(scan.status.success());
+            assert_eq!(scan.stdout.iter().filter(|&&b| b == 0).count(), n);
+            assert_eq!(merge_wsl(&mut Vec::new(), root, &scan.stdout), n);
+        }
+    }
+
+    #[test]
+    fn actual_git_tracks_renames_staging_and_conflicts_without_changing_the_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let p = Project {
+            path: root.to_string_lossy().into_owned(),
+            wsl: false,
+        };
+        let git = |args: &[&str]| {
+            let mut c = p
+                .git_command(
+                    &Probe::default(),
+                    &[
+                        "-c",
+                        "user.name=Fixture",
+                        "-c",
+                        "user.email=fixture@example.invalid",
+                        "-c",
+                        "commit.gpgSign=false",
+                        "-c",
+                        "core.autocrlf=false",
+                    ],
+                )
+                .unwrap();
+            c.args(args).output().unwrap().status.success()
+        };
+        assert!(git(&["init", "-b", "main", "-q"]));
+        fs::write(root.join("旧 文件.txt"), "first\nsecond\nthird\n").unwrap();
+        fs::write(root.join("shared.txt"), "original\n").unwrap();
+        assert!(git(&["add", "-f", "旧 文件.txt", "shared.txt"]));
+        assert!(git(&["commit", "-qm", "initial"]));
+        assert!(git(&["mv", "旧 文件.txt", "新 文件.txt"]));
+        fs::write(root.join("新 文件.txt"), "working\n").unwrap();
+        let index = root.join(".git/index");
+        let baseline = fs::read(&index).unwrap();
+        let change = p.inspect(0, false);
+        assert_eq!(change["count"], 1);
+        assert_eq!(
+            change["changes"][0],
+            json!({"code":"RM","path":"新 文件.txt","from":"旧 文件.txt"})
+        );
+        assert_eq!(fs::read(&index).unwrap(), baseline);
+        assert!(git(&["add", "新 文件.txt"]));
+        assert!(git(&["commit", "-qm", "move"]));
+        assert!(git(&["checkout", "-qb", "other"]));
+        fs::write(root.join("shared.txt"), "other\n").unwrap();
+        assert!(git(&["commit", "-qam", "other"]));
+        assert!(git(&["checkout", "-q", "main"]));
+        fs::write(root.join("shared.txt"), "main\n").unwrap();
+        assert!(git(&["commit", "-qam", "main"]));
+        assert!(!git(&["merge", "--no-edit", "other"]));
+        let index_before = fs::read(&index).unwrap();
+        let conflict = p.inspect(0, false);
+        assert_eq!(conflict["count"], 1);
+        assert_eq!(
+            conflict["changes"][0],
+            json!({"code":"UU","path":"shared.txt"})
+        );
+        assert_eq!(fs::read(index).unwrap(), index_before);
     }
 
     #[test]

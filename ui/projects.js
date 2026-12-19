@@ -165,7 +165,7 @@ const projectPane = (() => {
       const b = btn('', () => change(i), 'projectItem');
       b.id = 'project-item' + i;
       b.setAttribute('aria-current', String(i === selected));
-      b.title = r.name;
+      b.title = r.name + '\n' + subtitle(r);
       const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       icon.setAttribute('viewBox', '0 0 24 24');
       icon.setAttribute('aria-hidden', 'true');
@@ -212,6 +212,44 @@ const projectPane = (() => {
     if (b != null) e.append(make('span', b, cls));
     return e;
   }
+  const kinds = {
+    M: 'gitModified', A: 'gitAdded', D: 'gitDeleted', R: 'gitRenamed',
+    C: 'gitCopied', T: 'gitType', U: 'gitConflict',
+  };
+  const conflicts = {
+    DD: 'gitBothDeleted', AU: 'gitAddedHere', UD: 'gitDeletedThere',
+    UA: 'gitAddedThere', DU: 'gitDeletedHere', AA: 'gitBothAdded', UU: 'gitBothModified',
+  };
+  function changeRow({ code, path, from }) {
+    const item = make('div', null, 'row changeRow');
+    const status = make('div', null, 'gitStatus');
+    const tag = (text, cls) => status.append(make('span', text, cls));
+    if (code === '??') {
+      tag(t('gitUntracked'), 'accent');
+      status.title = t('gitUntrackedHelp');
+    } else if (code === '!!') {
+      tag(t('gitIgnored'));
+    } else if (Object.hasOwn(conflicts, code)) {
+      tag(t('gitConflict'), 'gitConflict');
+      tag(t(conflicts[code]), 'dim');
+    } else {
+      const [index, working] = code;
+      const label = c => t(kinds[c] || 'gitOther');
+      if (index !== ' ') tag(t('gitStaged').replace('{change}', label(index)), 'gitStaged');
+      if (working !== ' ') tag(index === ' ' ? label(working) : t('gitWorking').replace('{change}', label(working)));
+      if (!status.childElementCount) tag(t('gitOther'));
+    }
+    const names = make('div', null, 'gitPaths');
+    if (from != null) {
+      const arrow = make('span', ' → ', 'dim');
+      arrow.setAttribute('role', 'img');
+      arrow.setAttribute('aria-label', t('gitTo'));
+      names.append(make('bdi', from, 'dim'), arrow);
+    }
+    names.append(make('bdi', path));
+    item.append(status, names);
+    return item;
+  }
   function actions(...buttons) {
     const div = make('div', null, 'actions');
     div.append(...buttons);
@@ -256,9 +294,9 @@ const projectPane = (() => {
       ? t(r.error)
       : r.count == null ? t('pending') : (r.wsl ? 'WSL' : 'Git') +
         '  ·  ' +
-        r.branch.split('...')[0] +
+        (r.count ? t(r.count === 1 ? 'gitCountOne' : 'gitCount').replace('{count}', r.count) : t('clean')) +
         '  ·  ' +
-        (r.count || t('clean'));
+        r.branch.split('...')[0];
   const tools = () => navigator.userAgent.includes('Windows') ? [btn('wsl', importWsl)] : [];
 
   function importWsl() {
@@ -379,7 +417,7 @@ const projectPane = (() => {
     );
     section(
       t('changes') + '  ·  ' + r.count,
-      ...(r.count ? r.changes.map((x) => row(x)) : [row(t('clean'))]),
+      ...(r.count ? r.changes.map(changeRow) : [row(t('clean'))]),
     );
     if (r.count > r.changes.length) {
       $('view').append(make('p', t('preview').replace('{count}', r.changes.length)));

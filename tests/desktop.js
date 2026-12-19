@@ -3,13 +3,26 @@ let projectCalls = 0;
 let listingError = false, projectError = '', ubuntuReads = 0;
 let delayed = true;
 const cancelled = [], pending = [];
+const fileChanges = [
+  {code:' M', path:'.gitignore'},
+  {code:'??', path:'crates/'},
+  {code:'R ', from:'docs/项目说明.md', path:'docs/项目指南 2.md'},
+  {code:'UU', path:'src/search.rs'},
+  {code:'AM', path:'tests/query.rs'},
+  {code:'C ', from:'old -> test.css', path:'new -> test.css'},
+  {code:' D', path:'archive/retired.md'},
+  {code:' T', path:'readme'},
+  {code:'??', path:'<img src=x>   a\nb\tc'},
+  {code:' M', path:'very-long-path/'+'x'.repeat(280)+'.md'},
+  ...['AA','DD','AU','UD','UA','DU'].map((code,i)=>({code,path:'merge/sample-'+i+'.txt'})),
+];
 const projectsFixture = [
   {id:0,name:'atlas',path:'D:/Code/atlas',wsl:false,branch:'main',stack:'Rust · Tauri',count:0,changes:[],log:['a84b82b  Add project switcher']},
-  {id:1,name:'northwind',path:'/home/atlas/code/northwind',wsl:true,branch:'feature/search',stack:'Rust',count:2,changes:[' M src/search.rs','?? tests/query.rs'],log:['4d9f6c0  Index project files','014cf82  Add search tests'],slug:'sample/northwind'},
+  {id:1,name:'northwind',path:'/home/atlas/code/northwind',wsl:true,branch:'feature/search',stack:'Rust',count:fileChanges.length,changes:fileChanges,log:['4d9f6c0  Index project files','014cf82  Add search tests'],slug:'sample/northwind'},
 ];
 const entries=()=>projectsFixture.map(({id,path,wsl,name})=>({id,path,wsl,name}));
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
-if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.4'};}
+if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.5'};}
 if(cmd==='cancel_read'){cancelled.push(args.name);return;}
 if(cmd==='project_action'){
   if(args.op==='summary'||args.op==='detail'){
@@ -47,7 +60,7 @@ return {os:args?.kind==='wsl'?'Linux':'Windows',ports:[
 ],services:[['AppService','Running','App Service'],['DevTest','Stopped','DevTest']],docker:[['gateway','caddy:2','running','Up 1 hour'],['library','postgres:16','running','Up 2 hours'],['cache','redis:7','running','Up 2 hours'],['metrics','grafana/grafana','exited','Exited']],notices:{}};
 }}};
 const language=location.hash.slice(1,3);
-localStorage.setItem('lang',language);localStorage.removeItem('workspace');
+localStorage.removeItem('lang');localStorage.removeItem('workspace');
 addEventListener('load',async()=>{
 const wait=()=>new Promise(r=>setTimeout(r,90));
 const check=(a,k)=>{if(!a)throw new Error(k)};
@@ -59,6 +72,8 @@ columns.firstChild.firstChild.click(); check(rows.firstChild.firstChild.innerTex
 $('filter').value='devtest';$('filter').dispatchEvent(new Event('input'));
 $('settingsEntry').click();
 check($('settings').open && document.activeElement===$('lang'),'Settings focus');
+check($('lang').value==='auto' && document.documentElement.lang===(language==='zh'?'zh-CN':'en'),'system language');
+$('lang').value=language;$('lang').dispatchEvent(new Event('change'));
 const stored=Storage.prototype.setItem;
 Storage.prototype.setItem=()=>{throw new DOMException('Fixture','SecurityError')};
 $('lang').value='auto';$('lang').dispatchEvent(new Event('change'));
@@ -120,6 +135,29 @@ $('projectTab').click();await wait();
 pending.splice(0).forEach(resolve=>resolve());await wait();
 check($('project-view').innerText.includes('main')&&!$('project-nav').innerText.includes('stale'),'ignore stale project reads');
 $('project-item1').click();await wait();
+const changeRows = () => Array.from(document.querySelectorAll('#project-view .changeRow'));
+const gitLabels = () => changeRows().map(row => row.querySelector('.gitStatus').textContent);
+const expectChanges = lang => {
+  const labels = gitLabels(), info = id => projectMessages[id][lang === 'zh' ? 0 : 1];
+  check(labels.length===fileChanges.length, 'Git record count');
+  check(labels[0]===info('gitModified') && labels[1]===info('gitUntracked'), 'readable Git labels');
+  check(labels[2].includes(info('gitRenamed')) && labels[2].includes(info('gitStaged').split(' · ')[0]), 'staged rename');
+  check(labels[3].includes(info('gitConflict')) && labels[3].includes(info('gitBothModified')), 'unmerged');
+  check(labels[4].includes(info('gitAdded')) && labels[4].includes(info('gitModified')), 'two Git states');
+  check(labels[5].includes(info('gitCopied')) && labels[6]===info('gitDeleted') && labels[7]===info('gitType'), 'copy deletion type');
+  check(labels.slice(-6).every(v=>v.includes(info('gitConflict'))), 'all conflict pairs');
+  for (const [i,change] of fileChanges.entries()) {
+    const row=changeRows()[i], paths=row.querySelectorAll('bdi');
+    check(paths[paths.length-1].textContent===change.path && (!change.from || paths[0].textContent===change.from),'literal path '+i);
+    check(!row.querySelector('img') && row.scrollWidth<=row.clientWidth,'safe file row '+i);
+  }
+};
+expectChanges(language);
+$('settingsEntry').click();
+$('lang').value=language==='zh'?'en':'zh';$('lang').dispatchEvent(new Event('change'));
+expectChanges($('lang').value);
+$('lang').value=language;$('lang').dispatchEvent(new Event('change'));
+$('settingsClose').click();expectChanges(language);
 $('project-search').value='north';
 $('project-search').dispatchEvent(new Event('input'));
 action('cloud').click();await wait();

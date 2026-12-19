@@ -127,6 +127,12 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #project-view .row{padding:11px 14px;display:flex;align-items:baseline;justify-content:space-between;gap:15px;font-size:13px;line-height:1.45;white-space:pre-wrap;user-select:text}
 #project-view .row+.row{border-top:1px solid var(--line)}
 #project-view .row .dim{flex:none}
+#project-view .changeRow{display:grid;grid-template-columns:clamp(110px,25%,184px) minmax(0,1fr);align-items:baseline;gap:12px}
+#project-view .gitStatus{display:grid;gap:2px;min-width:0;font-weight:500}
+#project-view .gitPaths{min-width:0;overflow-wrap:anywhere;white-space:break-spaces}
+#project-view .gitConflict{color:var(--warn)}
+#project-view .gitStaged{color:var(--ok)}
+
 #project-view .accent{color:var(--accent)}
 #project-view .danger,#project-notice.error{color:var(--warn)}
 #project-view .danger{padding:8px 0;font-size:13px}

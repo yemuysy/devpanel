@@ -24,4 +24,7 @@ for (const m of src('projects.js').matchAll(/(?:^|[^\w])(t|btn|simple|section|as
 for(const m of (src('index.html')+src('settings.js')).matchAll(/(?:data-v="|[^\w]vt\(')(\w+)/g)){
     assert.ok(versionMessages[m[1]],m[1]);
 }
+for (const [,key] of src('projects.js').matchAll(/(?:\b[A-Z]{1,2}: |[?:] )'(git[A-Z]\w+)'/g)) {
+    assert.ok(projectMessages[key],key);
+}
 console.log(Object.keys(messages).length+Object.keys(projectMessages).length+Object.keys(versionMessages).length,'EN + zh-CN');
