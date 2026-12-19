@@ -206,7 +206,13 @@ fn parse_status(mut stream: impl Read, detail: bool) -> CatalogResult<Status> {
 }
 
 fn ubuntu_if_running(active: CatalogResult<Vec<String>>) -> CatalogResult<Command> {
-    if !active.is_ok_and(|names| names.iter().any(|name| name == "Ubuntu")) {
+    let names = active.map_err(|error| match error {
+        "timeout" => "wslTimeout",
+        "denied" => "wslDenied",
+        "cancelled" => "cancelled",
+        _ => "wslUnavailable",
+    })?;
+    if !names.iter().any(|name| name == "Ubuntu") {
         return Err("stopped");
     }
     #[cfg(windows)]
@@ -319,7 +325,8 @@ impl Project {
             Ok(status) => status,
             Err(error) => {
                 result["error"] = json!(match error {
-                    "stopped" | "cancelled" | "timeout" => error,
+                    "stopped" | "cancelled" | "timeout" | "wslTimeout" | "wslDenied"
+                    | "wslUnavailable" => error,
                     _ => "git",
                 });
                 return result;
@@ -536,8 +543,17 @@ mod tests {
 
     #[test]
     fn stopped_or_unavailable_never_builds_a_launch_command() {
-        for active in [Ok(vec![]), Ok(vec!["Ubuntu-24.04".into()]), Err("timeout")] {
+        for active in [Ok(vec![]), Ok(vec!["Ubuntu-24.04".into()])] {
             assert_eq!(ubuntu_if_running(active).unwrap_err(), "stopped");
+        }
+        for (error, expected) in [
+            ("timeout", "wslTimeout"),
+            ("denied", "wslDenied"),
+            ("missing", "wslUnavailable"),
+            ("unavailable", "wslUnavailable"),
+            ("cancelled", "cancelled"),
+        ] {
+            assert_eq!(ubuntu_if_running(Err(error)).unwrap_err(), expected);
         }
         let command = ubuntu_if_running(Ok(vec!["Ubuntu".into()])).unwrap();
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["-d", "Ubuntu"]);

@@ -148,8 +148,8 @@ fn dispatch(op: &str, data: &Value, probe: &Probe) -> R<Value> {
             if !p.valid() {
                 return Err("missing");
             }
-            if p.wsl && !projects::ubuntu_running(probe) {
-                return Err("stopped");
+            if p.wsl {
+                projects::ubuntu_command(probe)?;
             }
             let name = if p.wsl {
                 format!(r"\\wsl.localhost\Ubuntu{}", p.path.replace('/', r"\"))

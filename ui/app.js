@@ -208,7 +208,9 @@ async function updateWSL(){
     if(tick!==wslTick)return;
     wslError=false;
     distros=rows.map(({name,running})=>{
-      const h=distros.find(d=>d.name===name)||{kind:'wsl',name};
+      // A failed listing clears distros. Retain the selected host and its in-flight read.
+      const h=current.kind==='wsl'&&current.name===name
+        ? current : distros.find(d=>d.name===name)||{kind:'wsl',name};
       h.running=running;
       if(!running){h.err='stopped';h.data=null;}
       else if(h.err==='stopped')h.err=null;

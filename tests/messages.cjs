@@ -3,6 +3,10 @@ const {runInNewContext}=require('node:vm');
 const assert=require('node:assert/strict');
 const src=f=>readFileSync('ui/'+f,'utf8');
 const {messages, projectMessages, versionMessages}=runInNewContext(src('messages.js')+'\n({messages,projectMessages,versionMessages})');
+for(const key of ['wslTimeout','wslDenied','wslUnavailable']){
+  assert.ok(projectMessages[key],key);
+  for(const i of [0,1])assert.notEqual(projectMessages[key][i],projectMessages.stopped[i],key);
+}
 for (const dict of [messages,projectMessages,versionMessages]) {
 for(const [id,pair] of Object.entries(dict)){
     assert.equal(pair.length,2,id);

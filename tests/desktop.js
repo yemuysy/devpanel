@@ -1,5 +1,6 @@
 // Synthetic inventory. No network or service changes.
 let projectCalls = 0;
+let listingError = false, projectError = '', ubuntuReads = 0;
 let delayed = true;
 const cancelled = [], pending = [];
 const projectsFixture = [
@@ -8,11 +9,12 @@ const projectsFixture = [
 ];
 const entries=()=>projectsFixture.map(({id,path,wsl,name})=>({id,path,wsl,name}));
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
-if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.3'};}
+if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.4'};}
 if(cmd==='cancel_read'){cancelled.push(args.name);return;}
 if(cmd==='project_action'){
   if(args.op==='summary'||args.op==='detail'){
     const {log,changes,...row}=projectsFixture[args.data.id];
+    if (row.wsl && projectError) return {...row, error:projectError};
     if(delayed) {
       await new Promise(resolve=>pending.push(resolve));
       row.branch='stale';
@@ -31,7 +33,11 @@ if(cmd==='project_action'){
   if(args.op!=='list')throw Error('Unexpected project action');
   return entries();
 }
-if(cmd==='distributions')return [{name:'Ubuntu',running:true},{name:'Debian',running:false}];
+if(cmd==='distributions'){
+  if(listingError)throw 'denied';
+  return [{name:'Ubuntu',running:true},{name:'Debian',running:false}];
+}
+if(cmd==='inventory' && args.name==='Ubuntu')ubuntuReads++;
 if(args?.kind==='ssh')throw 'timeout';
 if(args?.name==='Debian')throw new Error('stopped probe attempted');
 return {os:args?.kind==='wsl'?'Linux':'Windows',ports:[
@@ -87,6 +93,13 @@ check($('operation').open&&$('opTitle').textContent.includes('5432'),'health')
 $('opCancel').click()
 document.querySelectorAll('.host')[1].click();await wait()
 check(!$('poll').checked,'host switch')
+const readsBeforeFailure=ubuntuReads;
+listingError=true;
+$('refresh').click();await wait();
+check($('status').innerText===t('unavailable')&&ubuntuReads===readsBeforeFailure,'failed listing skips inventory');
+listingError=false;
+$('refresh').click();await wait();
+check(document.querySelector('#hosts .selected')?.title==='Ubuntu'&&ubuntuReads===readsBeforeFailure+1,'same Ubuntu recovers on first refresh');
 document.querySelectorAll('#tabs button')[2].click()
 document.querySelector('#rows .op').click()
 check($('operation').open&&$('opTitle').textContent.includes('Ubuntu'),'container')
@@ -150,6 +163,17 @@ if(action('wsl')){
   check(!dialog.open && $('project-notice').innerText===projectMessages.wslKnown[language==='zh'?0:1],'deduplicate');
   action('wsl').click();
   check(field().value===custom,'remember path');
+  action('cancel').click();
+  for (const error of ['wslTimeout','wslDenied','wslUnavailable','stopped']) {
+    projectError=error;
+    action('list').click();await wait();
+    const message=projectMessages[error][language==='zh'?0:1];
+    check($('project-view').innerText.includes(message)&&$('project-item1').innerText.includes(message),'WSL project '+error);
+  }
+  projectError='';
+  action('list').click();await wait();
+  check($('project-view').innerText.includes('feature/search'),'project retry');
+  action('wsl').click();
   if(!location.hash.includes('import')){
     action('cancel').click();
     $('project-item1').click();await wait();
