@@ -22,7 +22,7 @@ const projectsFixture = [
 ];
 const entries=()=>projectsFixture.map(({id,path,wsl,name})=>({id,path,wsl,name}));
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
-if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.5'};}
+if(cmd==='release_info'){if(args.check)throw 'network';return {windows:true,version:'0.3.6'};}
 if(cmd==='cancel_read'){cancelled.push(args.name);return;}
 if(cmd==='project_action'){
   if(args.op==='summary'||args.op==='detail'){
@@ -72,6 +72,7 @@ columns.firstChild.firstChild.click(); check(rows.firstChild.firstChild.innerTex
 $('filter').value='devtest';$('filter').dispatchEvent(new Event('input'));
 $('settingsEntry').click();
 check($('settings').open && document.activeElement===$('lang'),'Settings focus');
+const initialDone=$('settingsClose').getBoundingClientRect().top;
 check($('lang').value==='auto' && document.documentElement.lang===(language==='zh'?'zh-CN':'en'),'system language');
 $('lang').value=language;$('lang').dispatchEvent(new Event('change'));
 const stored=Storage.prototype.setItem;
@@ -82,7 +83,10 @@ check($('lang').value===language && !$('retrySave').hidden && localStorage.getIt
 $('retrySave').click();
 check($('lang').value==='auto' && localStorage.getItem('lang')==='auto','retry save');
 if (!$('importDefault').hidden) {
+  const doneTop=$('settingsClose').getBoundingClientRect().top;
+  check(Math.abs(initialDone-doneTop)<1,'Done stays still after saving');
   $('root').value='bad';$('root').dispatchEvent(new Event('change'));await wait();
+  check(Math.abs(doneTop-$('settingsClose').getBoundingClientRect().top)<1,'stable Done button during validation');
   check($('root').getAttribute('aria-invalid')==='true','invalid default path');
   $('root').value='';$('root').dispatchEvent(new Event('change'));await wait();
 }
@@ -180,7 +184,19 @@ if(action('wsl')){
   localStorage.removeItem(storage);
   action('wsl').click();
   check(document.activeElement===field() && field().value==='','WSL default');
-  field().value='/cancel';action('cancel').click();
+  field().value='/cancel';field().dispatchEvent(new Event('input'));
+  const beforeIME = projectCalls;
+  field().dispatchEvent(new Event('compositionstart'));
+  field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));
+  field().dispatchEvent(new Event('compositionend'));
+  for(const flags of [{isComposing:true},{repeat:true},{keyCode:229}]){
+    field().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',...flags}));
+  }
+  const handled = new KeyboardEvent('keydown',{key:'Enter',cancelable:true});
+  handled.preventDefault();field().dispatchEvent(handled);
+  await wait();
+  check($('project-modal').open && projectCalls===beforeIME && !localStorage.getItem(storage),'IME leaves import pending');
+  action('cancel').click();
   check(!localStorage.getItem(storage)&&projectCalls===3,'cancel import');
   action('wsl').click();
   const dialog=$('project-modal');

@@ -327,8 +327,12 @@ const projectPane = (() => {
       field.removeAttribute('aria-invalid');
       submit.disabled = !field.value.trim();
     };
+    let composing = false;
+    field.addEventListener('compositionstart', () => { composing = true; });
+    field.addEventListener('compositionend', () => { composing = false; });
     field.onkeydown = (e) => {
-      if (e.key === 'Enter' && !e.isComposing) {
+      if (e.key === 'Enter' && !composing && !e.isComposing && e.keyCode !== 229 &&
+          !e.defaultPrevented && !e.repeat) {
         e.preventDefault();
         submit.click();
       }

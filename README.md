@@ -28,7 +28,7 @@ Open **Projects** to add a trusted Git root, view branches, changes and recent c
 
 The Projects view replaces [ProjectHub](https://github.com/yemuysy/projecthub). The first time you open it, DevPanel copies an existing ProjectHub/settings.json to DevPanel/projects.json in local application data if the destination does not exist. The original file is preserved. Removing an entry keeps the repository.
 
-DevPanel 0.3.5 lists saved projects first. Branches and counts appear as Git finishes each check. The selected project shows its total change count, the first 100 entries and up to seven recent commits. Counts use Git’s normal grouping of untracked directories. The change list labels modified and untracked files and distinguishes staged changes from further edits. Untracked items are outside Git’s index. Conflicts include the reason. Renames and copies show both paths and count once. Git supplies names separately, preserving spaces, Unicode and literal arrows. Each record has a 16 KiB preview limit with an ellipsis for clipped paths. Choose **Stop reading** to cancel pending Git checks, then **Refresh** to retry. Switching pages or hiding the window cancels pending checks. Returning to the page resumes incomplete reads.
+DevPanel 0.3.6 lists saved projects first. Branches and counts appear as Git finishes each check. The selected project shows its total change count, the first 100 entries and up to seven recent commits. Counts use Git’s normal grouping of untracked directories. The change list labels modified and untracked files and distinguishes staged changes from further edits. Untracked items are outside Git’s index. Conflicts include the reason. Renames and copies show both paths and count once. Git supplies names separately, preserving spaces, Unicode and literal arrows. Each record has a 16 KiB preview limit with an ellipsis for clipped paths. Choose **Stop reading** to cancel pending Git checks, then **Refresh** to retry. Switching pages or hiding the window cancels pending checks. Returning to the page resumes incomplete reads.
 
 On Windows, start Ubuntu first and open **Projects → Import WSL**. Enter an absolute Linux directory or paste an Ubuntu share path from File Explorer. Press Enter or choose **Import** to scan this folder and up to four levels below it. The scan skips nested folders named `target` to avoid importing build fixtures. You can select such a folder or a repository inside it directly. Previously saved entries remain in the list. Only import trusted repositories. Existing projects are kept and duplicates are skipped. Select **Use as the default import folder** to remember the path after a successful scan. It is selected initially when there is no saved path. Leave it unchecked for a single import. Before import or refresh, DevPanel checks the running list. If Ubuntu is stopped, start it and refresh. If the check times out, access is denied or WSL is unavailable, Projects reports that error and skips the command. Fix the reported issue and press **Ctrl+R**. On the Environments page, refreshing after a failed check keeps the selected distribution when it reappears. A distribution that stops between the check and the command may still start again.
 
@@ -45,7 +45,9 @@ Enable 30-second refresh for the visible host. Filtering, errors and dialogs sus
 
 On Windows and Linux, choose **Settings…** at the bottom of the sidebar or press Ctrl+Comma. On macOS, use **DevPanel → Settings…** or Command+Comma. Select System default, Simplified Chinese or English. Windows also offers a default Ubuntu import folder. Editing the default never scans a folder or starts Ubuntu. Press Enter or leave the field to apply it. Clear the field for a blank default.
 
-Existing language and folder choices carry over from 0.3.2 and 0.3.3. If saving fails, check local storage permissions and free space, then retry. Esc returns to your task. Closing DevPanel stops inspection. It has no login item or background service.
+Upgrades keep your existing language and folder. Press Esc or choose Done to finish the current folder check. An invalid folder stays open for editing. If storage fails, check permissions and free space, then choose Retry save. Discard Unsaved Changes returns you to your task and keeps preferences already saved. Pressing Enter to select an IME candidate leaves a pending edit or import in place.
+
+Closing DevPanel stops inspection. It has no login item or background service.
 
 ## Getting started
 
@@ -68,6 +70,7 @@ node --check ui/app.js
 node --check ui/projects.js
 node --check ui/settings.js
 node tests/messages.cjs
+node --test tests/settings-close.cjs
 cargo build --locked --release
 ~~~
 

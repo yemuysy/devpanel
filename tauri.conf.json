@@ -1,5 +1,5 @@
 {
-  "productName":"DevPanel","version":"0.3.5","identifier":"io.github.yemuysy.devpanel",
+  "productName":"DevPanel","version":"0.3.6","identifier":"io.github.yemuysy.devpanel",
   "build":{"frontendDist":"ui"},
   "app":{"windows":[{"title":"DevPanel","width":1130,"height":752,"minWidth":840,"minHeight":590,"center":true}],
     "security":{"csp":"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost"},

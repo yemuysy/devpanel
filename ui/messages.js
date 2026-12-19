@@ -14,6 +14,8 @@ const messages = {
   invalidRoot:['请填写具体的 Ubuntu 目录，或留空。','Enter an Ubuntu folder or leave this field blank.'],
   retrySave:['重试保存','Retry save'],saved:['设置已保存','Settings saved'],
   writeFailed:['无法保存设置。请检查本地存储权限和剩余空间，原设置已保留。','Settings were not saved. Check local storage permissions and free space. Previous settings were kept.'],
+  discardSettings:['放弃未保存的更改','Discard Unsaved Changes'],
+  checkingRoot:['正在检查 Ubuntu 目录…','Checking the Ubuntu folder…'],
   closeSettings:['完成','Done'],cancelled:['已取消，请刷新重试。','Cancelled. Refresh to try again.'],
   overview:['环境概览','Overview'], preview:['预览版','Preview'], lang:['语言','Language'],auto:['跟随系统','System default'],
   device:['设备','This computer'],local:['本地环境','Local computer'],remote:['远程主机','Remote hosts'],

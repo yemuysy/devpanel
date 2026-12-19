@@ -290,6 +290,7 @@ $('collapse').onclick=()=>{
   render();
 };
 document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.repeat)return;
   if(document.querySelector('dialog[open]')||!(e.metaKey||e.ctrlKey)||e.altKey)return;
   const k=e.key.toLowerCase();
   if(e.shiftKey && (k==='p'||k==='e')){

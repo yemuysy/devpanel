@@ -61,7 +61,7 @@
   </section>
   <p role="status" id="saveStatus"></p><button id="retrySave" class="plain" data-t="retrySave" hidden></button>
   <section id="updates" aria-labelledby="updatesTitle">
-    <div class="choice"><h3 id="updatesTitle" data-v="label"></h3><span>v0.3.5</span></div>
+    <div class="choice"><h3 id="updatesTitle" data-v="label"></h3><span>v0.3.6</span></div>
     <p data-v="manual"></p><code>https://github.com/yemuysy/devpanel/releases</code>
     <p id="releaseResult" role="status"></p>
     <div class="actions">
@@ -70,7 +70,10 @@
       <button class="plain" id="rollback" data-v="rollback" hidden></button>
     </div>
   </section>
-  <div class="actions"><button class="primary" id="settingsClose" data-t="closeSettings"></button></div>
+  <div class="actions">
+    <button class="plain" id="discardSettings" data-t="discardSettings" hidden></button>
+    <button class="primary" id="settingsClose" data-t="closeSettings"></button>
+  </div>
 </dialog>
 <dialog id="project-modal" aria-labelledby="project-question" aria-describedby="project-form">
   <h2 id="project-question"></h2><div id="project-form"></div><div class="actions" id="project-choices"></div>

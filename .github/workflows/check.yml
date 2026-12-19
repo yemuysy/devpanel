@@ -30,6 +30,7 @@ jobs:
       - run: node --check ui/projects.js
       - run: node --check ui/settings.js
       - run: node tests/messages.cjs
+      - run: node --test tests/settings-close.cjs
       - run: cargo fmt --check
       - run: cargo test --locked --no-default-features
       - run: cargo build --locked --release

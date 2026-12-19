@@ -162,6 +162,11 @@ dialog input{padding:9px 12px;width:100%;background:var(--sub);border:1px solid 
 #updates .actions{margin-top:12px;justify-content:flex-start;flex-wrap:wrap}
 #releaseResult:not(:empty),#saveStatus:not(:empty){white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0;font-size:13px}
 #saveStatus.error,#releaseResult.error{color:var(--warn)}
+/* Keep Done still when blur starts validation during a pointer click.
+   失焦开始校验时，按下与松开鼠标之间的完成按钮不能移动。 */
+#settings #importDefault{margin-bottom:0}
+#settings #importDefault:not([hidden]) + #saveStatus{margin:5px 0 0;font-size:13px;line-height:1.5;min-height:1.5em}
+#settings #retrySave{margin-top:8px}
 #settingsClose{min-width:82px}
 body.nativeSettings{min-width:0;min-height:0}
 .nativeSettings>#settings{width:100%;max-width:100%;height:100%;max-height:100%;border:0;border-radius:0;box-shadow:none}
