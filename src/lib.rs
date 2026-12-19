@@ -181,6 +181,99 @@ pub fn open_terminal(name: &str) -> Result<()> {
     }
 }
 
+// Windows PowerShell and Docker can block independently. Keep the local
+// deadline bounded even when the engine or the TCP provider is unavailable.
+#[cfg(windows)]
+fn local_windows(probe: &Probe) -> Result<Snapshot> {
+    let powershell = |section: &str, seconds| {
+        let mut cmd = system(r"WindowsPowerShell\v1.0\powershell.exe");
+        cmd.env("DEVPANEL_PROBE_SECTION", section).args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("probe.ps1"),
+        ]);
+        probe
+            .output(cmd, "", seconds)
+            .and_then(|bytes| parse(&String::from_utf8_lossy(&bytes)))
+    };
+    std::thread::scope(|scope| {
+        let engine = scope.spawn(|| {
+            let mut cmd = Command::new("docker.exe");
+            cmd.args([
+                "ps",
+                "-a",
+                "--format",
+                "{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}",
+            ]);
+            probe.output(cmd, "", 5)
+        });
+        // Avoid running two PowerShell instances at once. Leave one second
+        // of the former 15 s allowance for launching and reaping helpers.
+        let services = powershell("services", 4);
+        let ports = powershell("ports", 10);
+        let docker = engine.join().map_err(|_| "unavailable")?;
+        probe.check()?;
+        merge_windows(services, ports, docker)
+    })
+}
+
+#[cfg(any(windows, test))]
+fn merge_windows(
+    services: Result<Snapshot>,
+    ports: Result<Snapshot>,
+    docker: Result<Vec<u8>>,
+) -> Result<Snapshot> {
+    if matches!(services, Err("cancelled"))
+        || matches!(ports, Err("cancelled"))
+        || matches!(docker, Err("cancelled"))
+    {
+        return Err("cancelled");
+    }
+    // Never manufacture a successful host response if neither system probe
+    // completed. A Docker-only result cannot validate the Windows host.
+    let mut snap = match (services, ports) {
+        (Ok(mut s), Ok(p)) => {
+            s.ports = p.ports;
+            s.notices.extend(p.notices);
+            s
+        }
+        (Ok(s), Err(error)) if s.notices.contains_key("services") => return Err(error),
+        (Err(error), Ok(p)) if p.notices.contains_key("ports") => return Err(error),
+        (Ok(mut s), Err(error)) => {
+            s.notices.insert("ports".into(), error.into());
+            s
+        }
+        (Err(error), Ok(mut s)) => {
+            s.notices.insert("services".into(), error.into());
+            s
+        }
+        (Err(error), Err(_)) => return Err(error),
+    };
+    if snap.notices.contains_key("services") && snap.notices.contains_key("ports") {
+        return Err("unavailable");
+    }
+    match docker {
+        Ok(bytes) => {
+            for line in String::from_utf8_lossy(&bytes).lines() {
+                let mut fields = line.splitn(4, '\t');
+                if let (Some(name), Some(image), Some(state), Some(info)) =
+                    (fields.next(), fields.next(), fields.next(), fields.next())
+                {
+                    snap.docker
+                        .push([name, image, state, info].map(str::to_owned));
+                }
+            }
+            snap.docker.sort();
+        }
+        Err(error) => {
+            snap.notices.insert("docker".into(), error.into());
+        }
+    }
+    Ok(snap)
+}
+
 pub fn inspect(kind: &str, name: &str) -> Result<Snapshot> {
     inventory(&Probe::default(), kind, name)
 }
@@ -188,17 +281,7 @@ pub fn inventory(probe: &Probe, kind: &str, name: &str) -> Result<Snapshot> {
     let bytes = match kind {
         "local" => {
             #[cfg(windows)]
-            {
-                let mut cmd = system(r"WindowsPowerShell\v1.0\powershell.exe");
-                cmd.args([
-                    "-NoLogo",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    include_str!("probe.ps1"),
-                ]);
-                probe.output(cmd, "", 15)?
-            }
+            return local_windows(probe);
             #[cfg(not(windows))]
             {
                 probe.output(Command::new("/bin/sh"), UNIX, 12)?
@@ -282,6 +365,41 @@ mod tests {
         assert_eq!(inspect("ssh", "-option").unwrap_err(), "invalid");
     }
     #[test]
+    fn windows_section_timeout_keeps_other_results() {
+        let services = || parse("os\tWindows\nservice\tDemo\tRunning\tDemo\ndone\n");
+        let ports = || parse("os\tWindows\nport\t80\t::\t42\tdemo\ndone\n");
+        let denied = parse("os\tWindows\nnotice\tservices\tdenied\ndone\n");
+        let missing = parse("os\tWindows\nnotice\tports\tmissing\ndone\n");
+        assert_eq!(
+            merge_windows(denied, missing, Ok(vec![])).unwrap_err(),
+            "unavailable"
+        );
+        let snapshot = merge_windows(services(), ports(), Err("timeout")).unwrap();
+        assert_eq!(snapshot.ports.len(), 1);
+        assert_eq!(snapshot.services.len(), 1);
+        assert_eq!(snapshot.notices["docker"], "timeout");
+        let snapshot = merge_windows(
+            services(),
+            Err("timeout"),
+            Ok(b"box\timage\trunning\tUp\r\n".to_vec()),
+        )
+        .unwrap();
+        assert_eq!(snapshot.notices["ports"], "timeout");
+        assert_eq!(snapshot.services.len(), 1);
+        assert_eq!(snapshot.docker[0][0], "box");
+        let snapshot = merge_windows(Err("denied"), ports(), Err("missing")).unwrap();
+        assert_eq!(snapshot.notices["services"], "denied");
+        assert_eq!(snapshot.ports.len(), 1);
+        assert_eq!(
+            merge_windows(Err("timeout"), Err("timeout"), Ok(vec![])).unwrap_err(),
+            "timeout"
+        );
+        assert_eq!(
+            merge_windows(services(), ports(), Err("cancelled")).unwrap_err(),
+            "cancelled"
+        );
+    }
+    #[test]
     fn actual_local() {
         let snap = inspect("local", "").unwrap();
         println!(
@@ -293,6 +411,15 @@ mod tests {
             snap.notices
         );
         assert!(!snap.os.is_empty());
+        #[cfg(windows)]
+        {
+            assert_eq!(snap.os, "Windows");
+            assert!(
+                !snap.services.is_empty() || !snap.ports.is_empty(),
+                "No local Windows probe returned records: {:?}",
+                snap.notices
+            );
+        }
     }
     #[cfg(windows)]
     #[test]
